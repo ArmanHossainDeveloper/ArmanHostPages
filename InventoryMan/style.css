@@ -1000,3 +1000,49 @@
     overflow: hidden;
     background: #000;
   }
+
+/* Mobile layout safeguards (Chrome on Android/iOS included) */
+@media screen and (max-width: 600px) {
+  html, body {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  #appView, .app-shell, .app-body, main {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  main {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .card {
+    width: 100%;
+    max-width: 100%;
+    margin: 8px 0;
+  }
+
+  input, select, textarea, button {
+    max-width: 100%;
+  }
+
+  /* Prevent Chrome from zooming the page when an input receives focus. */
+  input, select, textarea {
+    font-size: 16px;
+  }
+
+  table {
+    max-width: 100%;
+  }
+}
