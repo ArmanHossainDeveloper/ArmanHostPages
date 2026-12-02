@@ -846,14 +846,19 @@
 
   .modal-grid label,
   .expired-removal label {
-    display: block;
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
     font-size: 12px;
-    opacity: .78;
+    opacity: .82;
   }
 
   .modal-grid input,
   .expired-removal input {
-    margin: 5px 0 0;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
   }
 
   .modal-grid .modal-wide {
@@ -928,19 +933,33 @@
 
     .modal-grid {
       grid-template-columns: 1fr;
+      gap: 12px;
     }
 
     .modal-grid .modal-wide {
       grid-column: auto;
     }
+
+    .modal-grid label,
+    .expired-removal label,
+    .modal-expiry-editor > label {
+      grid-template-columns: 94px minmax(0, 1fr);
+      column-gap: 8px;
+    }
   }
 
   .modal-expiry-editor { display:block; }
-  .modal-expiry-editor > label { display:block; font-size:12px; opacity:.78; }
-  .expiry-date-picker-row { display:flex; gap:8px; align-items:center; margin-top:5px; }
+  .modal-expiry-editor > label {
+    display:grid;
+    grid-template-columns:112px minmax(0, 1fr);
+    align-items:center;
+    font-size:12px;
+    opacity:.82;
+  }
+  .expiry-date-picker-row { grid-column:2; display:flex; gap:8px; align-items:center; min-width:0; }
   .expiry-date-picker-row input { flex:1; min-width:0; margin:0; }
   .expiry-date-picker-row button { white-space:nowrap; }
-  .expiry-date-list { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .expiry-date-list { grid-column:2; display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
   .expiry-date-chip {
     display:inline-flex; align-items:center; gap:6px;
     padding:5px 7px 5px 9px;

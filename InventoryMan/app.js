@@ -773,7 +773,8 @@
     $('modalExpiryDateBtn').textContent = 'Add date';
     renderModalExpiryDates();
 
-    $('itemModalTitle').textContent = row.sb === null ? 'Add item' : 'Edit item';
+    // Use the master database product name for the scanned barcode.
+    $('itemModalTitle').textContent = info && info.details ? String(info.details) : 'Item not in DB';
     $('itemModalSubtitle').textContent = '';
     $('itemModal').classList.remove('hidden');
     $('itemModal').setAttribute('aria-hidden', 'false');
