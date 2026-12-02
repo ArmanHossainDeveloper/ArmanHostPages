@@ -1,0 +1,1988 @@
+(function () {
+
+  var K = {
+    token: 'inv_token',
+    user: 'inv_user',
+    master: 'inv_master',
+    rows: 'inv_rows2',
+    mt: 'inv_master_at',
+    syncQueue: 'inv_sync_queue'
+  };
+
+  var $ = function (id) {
+    return document.getElementById(id);
+  };
+
+  // sb = barcode currently stored on the user's sheet.
+  // sb === null means the row has not been saved to the sheet yet.
+  var S = {
+    token: null,
+    user: null,
+    master: { vendors: {}, categories: {}, returnability: {}, products: [] },
+    rows: [],
+  };
+
+  function load(k, d) {
+    try {
+      var v = localStorage.getItem(k);
+      return v === null ? d : JSON.parse(v);
+    } catch (e) {
+      return d;
+    }
+  }
+
+  function save(k, v) {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch (e) {}
+  }
+
+  // Master DB is stored in localStorage as the raw JSON text.
+  // Parsing happens only in the browser, not on the Apps Script server.
+  function loadMasterRaw() {
+    try {
+      var raw = localStorage.getItem(K.master);
+      if (!raw) return null;
+
+      // Older versions stored the parsed object. Keep one-time compatibility
+      // with that format while new saves remain raw JSON text.
+      if (raw.charAt(0) === '{' || raw.charAt(0) === '[') {
+        return JSON.parse(raw);
+      }
+
+      return JSON.parse(raw);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveMasterRaw(raw) {
+    try {
+      localStorage.setItem(K.master, raw);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return {
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+      }[c];
+    });
+  }
+
+  var tt;
+
+  function toast(msg, err) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.className = 'show' + (err ? ' err' : '');
+
+    clearTimeout(tt);
+
+    tt = setTimeout(function () {
+      t.className = '';
+    }, 2600);
+  }
+
+  function call(fn) {
+    var args = [].slice.call(arguments, 1);
+
+    return new Promise(function (resolve) {
+      var settled = false;
+
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        // Apps Script can return undefined when a server function has no
+        // explicit return value. Always give callers a predictable object.
+        resolve(result && typeof result === 'object' ? result : { ok: true, data: result });
+      }
+
+      if (!navigator.onLine) {
+        return finish({ ok: false, error: 'NETWORK' });
+      }
+
+      try {
+        if (!window.INVENTORY_API_URL || window.INVENTORY_API_URL.indexOf('PASTE_YOUR') !== -1) {
+          return finish({ ok: false, error: 'CONFIG', message: 'Set INVENTORY_API_URL in config.js to your deployed Apps Script web app URL.' });
+        }
+
+        fetch(window.INVENTORY_API_URL, {
+          method: 'POST',
+          // text/plain is intentional: it avoids a CORS preflight OPTIONS request.
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action: fn, args: args }),
+          redirect: 'follow'
+        }).then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.json();
+        }).then(finish).catch(function (err) {
+          finish({ ok: false, error: 'NETWORK', message: err && err.message ? err.message : '' });
+        });
+      } catch (e) {
+        finish({ ok: false, error: 'SERVER', message: e && e.message ? e.message : '' });
+      }
+    });
+  }
+
+  /* --------------------------------
+     OFFLINE-FIRST LOCAL EDIT QUEUE
+     Local row data is the source of truth for the UI. Each edit is persisted
+     separately in syncQueue and is synced to the user's sheet in the background.
+  -------------------------------- */
+  var syncQueue = [];
+  var syncRunning = false;
+
+  function syncQueueKey() {
+    return K.syncQueue + ':' + String(S.user || '');
+  }
+
+  function loadSyncQueue() {
+    var q = load(syncQueueKey(), []);
+    syncQueue = Array.isArray(q) ? q : [];
+  }
+
+  function ensureLocalRowId(r) {
+    if (!r._localId) {
+      r._localId = 'row_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+    }
+    return r._localId;
+  }
+
+  function persistQueue() {
+    if (S.user) save(syncQueueKey(), syncQueue);
+  }
+
+  function queueHasFailed() {
+    return syncQueue.some(function (q) { return q.status === 'failed'; });
+  }
+
+  function updateBackgroundActivity() {
+    var el = $('bgActivity');
+    if (!el) return;
+    var failed = queueHasFailed();
+    var pending = syncRunning || syncQueue.some(function (q) { return q.status === 'pending'; });
+    el.classList.toggle('hidden', !failed && !pending);
+    el.classList.toggle('failed', failed);
+    el.classList.toggle('pending', !failed && pending);
+    el.innerHTML = failed
+      ? '<span class="bg-error" aria-hidden="true">!</span>'
+      : '<span class="bg-spinner" aria-hidden="true"></span>';
+    el.title = failed ? 'Background sync needs attention' : 'Background sync in progress';
+    el.setAttribute('aria-label', failed ? 'Background sync needs attention' : 'Background sync in progress');
+  }
+
+  function queueLabel(q) {
+    if (q.type === 'upsert') {
+      var label = q.oldBarcode ? 'Edit barcode ' + q.oldBarcode : 'Add barcode ' + q.payload.barcode;
+      if (Number(q.combinedCount || 1) > 1) {
+        label += ' (' + Number(q.combinedCount) + ' changes)';
+      }
+      return label;
+    }
+    if (q.type === 'expiryState') {
+      var expiryLabel = 'Update expiry ' + (q.oldBarcode || q.payload.barcode || 'item');
+      if (Number(q.combinedCount || 1) > 1) {
+        expiryLabel += ' (' + Number(q.combinedCount) + ' changes)';
+      }
+      return expiryLabel;
+    }
+    return q.type;
+  }
+
+  function openSyncQueue() {
+    var modal = $('syncQueueModal');
+    var list = $('syncQueueList');
+    if (!modal || !list) return;
+
+    if (!syncQueue.length) {
+      list.innerHTML = '<div class="sync-empty">No background changes are waiting.</div>';
+    } else {
+      list.innerHTML = syncQueue.map(function (q, i) {
+        var failed = q.status === 'failed';
+        var status = failed ? 'Failed' : 'Waiting to sync';
+        var message = failed ? (q.message || 'Sync failed') : 'Will sync automatically';
+        return '<div class="sync-item ' + (failed ? 'failed' : '') + '" data-sync-index="' + i + '">' +
+          '<div class="sync-item-main">' +
+            '<strong>' + esc(queueLabel(q)) + '</strong>' +
+            '<span>' + esc(message) + '</span>' +
+          '</div>' +
+          '<div class="sync-item-actions">' +
+            '<span class="sync-status">' + esc(status) + '</span>' +
+            (failed ? '<button type="button" class="primary sync-retry" data-sync-retry="' + i + '">Retry</button>' : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeSyncQueue() {
+    var modal = $('syncQueueModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+
+  function removeQueueItemAt(i) {
+    if (i < 0 || i >= syncQueue.length) return;
+    syncQueue.splice(i, 1);
+    persistQueue();
+    updateBackgroundActivity();
+  }
+
+  /*
+     If a failed edit has newer edits for the same local row waiting behind it,
+     the sheet does not need to receive the intermediate states. On retry we
+     collapse the failed edit + every later queued upsert for that row into one
+     final upsert. The first item's oldBarcode remains the server identity,
+     while the newest item's payload becomes the desired final state.
+  */
+  function combineQueuedEditsForRetry(i) {
+    var base = syncQueue[i];
+    if (!base || (base.type !== 'upsert' && base.type !== 'expiryState') || base.status !== 'failed') return i;
+
+    var localId = base.localId;
+    var queueType = base.type;
+    var finalPayload = base.payload;
+    var lastAttempts = Number(base.attempts || 0);
+    var combinedCount = Number(base.combinedCount || 1);
+    var removeIndexes = [];
+
+    for (var j = i + 1; j < syncQueue.length; j++) {
+      var later = syncQueue[j];
+      if (!later || later.localId !== localId || later.type !== queueType) continue;
+
+      // The newest local state is authoritative. Both upsert and expiryState
+      // payloads contain the complete state relevant to their operation, so
+      // the latest payload replaces the older one rather than replaying every
+      // intermediate change.
+      finalPayload = later.payload;
+      lastAttempts += Number(later.attempts || 0);
+      combinedCount += Number(later.combinedCount || 1);
+      removeIndexes.push(j);
+    }
+
+    if (!removeIndexes.length) return i;
+
+    base.payload = finalPayload;
+    base.status = 'pending';
+    base.message = '';
+    base.attempts = lastAttempts + 1;
+    base.combinedCount = combinedCount;
+    base.combinedAt = Date.now();
+
+    for (var k = removeIndexes.length - 1; k >= 0; k--) {
+      syncQueue.splice(removeIndexes[k], 1);
+    }
+
+    persistQueue();
+    updateBackgroundActivity();
+    return i;
+  }
+
+  function retryQueueItem(i) {
+    if (!syncQueue[i]) return;
+
+    // If this failure has newer edits waiting for the same row, collapse them
+    // before making the retry call. This produces one final sheet operation.
+    i = combineQueuedEditsForRetry(i);
+
+    if (!syncQueue[i]) return;
+    syncQueue[i].status = 'pending';
+    syncQueue[i].message = '';
+    syncQueue[i].attempts = Number(syncQueue[i].attempts || 0) + 1;
+    persistQueue();
+    updateBackgroundActivity();
+    drainSyncQueue();
+    openSyncQueue();
+  }
+
+  async function drainSyncQueue() {
+    if (syncRunning || !navigator.onLine) {
+      updateBackgroundActivity();
+      return;
+    }
+
+    syncRunning = true;
+    updateBackgroundActivity();
+
+    try {
+      while (navigator.onLine) {
+        var index = syncQueue.findIndex(function (q) { return q.status === 'pending'; });
+        if (index === -1) break;
+
+        var q = syncQueue[index];
+        var row = S.rows.find(function (r) { return r._localId === q.localId; });
+
+        try {
+          if (q.type === 'delete') {
+            var deleteBarcode = q.oldBarcode || (row && (row._serverBarcode || row.sb)) || null;
+            if (!deleteBarcode) {
+              syncQueue.splice(index, 1);
+              persistQueue();
+              updateBackgroundActivity();
+              continue;
+            }
+
+            var deleteRes = await call('api_deleteItem', S.token, deleteBarcode);
+
+            if (deleteRes.error === 'AUTH') {
+              forceLogout();
+              return;
+            }
+
+            if (!deleteRes.ok) {
+              q.status = 'failed';
+              q.message = deleteRes.message || 'Could not remove the item.';
+              persistQueue();
+              updateBackgroundActivity();
+              break;
+            }
+
+            // The row was already removed locally when the user confirmed
+            // deletion. The successful background operation only needs to
+            // remove the queued server-side delete.
+            syncQueue.splice(index, 1);
+            persistQueue();
+            updateBackgroundActivity();
+            continue;
+          }
+
+          if (!row) {
+            removeQueueItemAt(index);
+            continue;
+          }
+
+          if (q.type === 'upsert') {
+            // For later edits to the same local row, resolve the current server
+            // barcode from the preceding successful queue item. This preserves
+            // ordering even when the user edits the row several times offline.
+            var oldBarcode = q.oldBarcode;
+            if (q.useCurrentServerBarcode) oldBarcode = row._serverBarcode || null;
+
+            var res = await call('api_upsertItem', S.token, oldBarcode, q.payload);
+
+            if (res.error === 'AUTH') {
+              forceLogout();
+              return;
+            }
+
+            if (!res.ok) {
+              q.status = 'failed';
+              q.message = res.error === 'DUP' ? 'That barcode already exists on your sheet.' : (res.message || 'Could not save changes.');
+              persistQueue();
+              updateBackgroundActivity();
+              // Stop here. Later edits may depend on this one succeeding first.
+              break;
+            }
+
+            row._serverBarcode = res.barcode;
+            row.sb = res.barcode;
+            if (res.expiryDates != null) row.x = res.expiryDates;
+
+            // Any later queued edit for this same local row should use the
+            // server barcode produced by this successful operation.
+            syncQueue.forEach(function (later, laterIndex) {
+              if (laterIndex > index && later.localId === q.localId && later.type === 'upsert') {
+                later.useCurrentServerBarcode = true;
+              }
+            });
+
+            syncQueue.splice(index, 1);
+            persist();
+            persistQueue();
+            render();
+            continue;
+          }
+
+          if (q.type === 'expiryState') {
+            var expiryBarcode = q.oldBarcode;
+            if (q.useCurrentServerBarcode) expiryBarcode = row._serverBarcode || row.sb || null;
+
+            var expiryRes = await call(
+              'api_syncExpiryState',
+              S.token,
+              expiryBarcode,
+              q.payload.expiryDates,
+              q.payload.expiredQty
+            );
+
+            if (expiryRes.error === 'AUTH') {
+              forceLogout();
+              return;
+            }
+
+            if (!expiryRes.ok) {
+              q.status = 'failed';
+              q.message = expiryRes.error === 'NOT_FOUND'
+                ? 'The item no longer exists on your sheet.'
+                : (expiryRes.message || 'Could not sync expiry changes.');
+              persistQueue();
+              updateBackgroundActivity();
+              break;
+            }
+
+            row.x = expiryRes.expiryDates != null ? expiryRes.expiryDates : q.payload.expiryDates;
+            row.expiredQty = Number(expiryRes.expiredQty) || 0;
+            row._serverBarcode = expiryBarcode || row._serverBarcode || row.sb || null;
+            row.sb = row._serverBarcode;
+
+            // Any later expiry operation for this row should target the barcode
+            // that the server just confirmed.
+            syncQueue.forEach(function (later, laterIndex) {
+              if (laterIndex > index && later.localId === q.localId && later.type === 'expiryState') {
+                later.useCurrentServerBarcode = true;
+              }
+            });
+
+            syncQueue.splice(index, 1);
+            persist();
+            persistQueue();
+            render();
+            renderExpiry();
+            continue;
+          }
+
+          q.status = 'failed';
+          q.message = 'Unsupported background operation.';
+          persistQueue();
+          updateBackgroundActivity();
+          break;
+        } catch (err) {
+          q.status = 'failed';
+          q.message = err && err.message ? err.message : 'Could not sync changes.';
+          persistQueue();
+          updateBackgroundActivity();
+          break;
+        }
+      }
+    } finally {
+      syncRunning = false;
+      persistQueue();
+      updateBackgroundActivity();
+    }
+  }
+
+  function enqueueSyncItem(item) {
+    item.id = item.id || ('sync_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
+    item.status = 'pending';
+    item.createdAt = Date.now();
+    syncQueue.push(item);
+    persistQueue();
+    updateBackgroundActivity();
+    drainSyncQueue();
+  }
+
+  $('bgActivity').addEventListener('click', function () {
+    openSyncQueue();
+  });
+
+  $('syncQueueModal').addEventListener('click', function (e) {
+    if (e.target.matches('[data-sync-queue-close]')) {
+      closeSyncQueue();
+      return;
+    }
+    var retry = e.target.closest('[data-sync-retry]');
+    if (retry) {
+      retryQueueItem(Number(retry.dataset.syncRetry));
+    }
+  });
+
+  /* --------------------------------
+     SHOW LOGIN / APP
+  -------------------------------- */
+
+  function show(v) {
+    $('loginView').classList.toggle('hidden', v !== 'login');
+    $('appView').classList.toggle('hidden', v !== 'app');
+    if (v === 'app') placeUserMenu();
+  }
+
+  /* --------------------------------
+     USER ONLINE / OFFLINE STATUS
+  -------------------------------- */
+
+  function updateUserStatus() {
+    var on = navigator.onLine;
+
+    $('who').classList.toggle('offline', !on);
+    $('who').title = on ? 'Online' : 'Offline';
+  }
+
+  /* --------------------------------
+     MASTER LIST SEARCH
+  -------------------------------- */
+
+  function masterProducts() {
+    // Keep compatibility with an older cached array until Refresh DB is run.
+    if (Array.isArray(S.master)) return S.master;
+    return S.master && Array.isArray(S.master.products) ? S.master.products : [];
+  }
+
+  function masterFind(code) {
+    code = String(code || '').trim().toLowerCase();
+
+    if (!code) return null;
+
+    return masterProducts().filter(function (m) {
+      return (
+        String(m[0]).toLowerCase() === code ||
+        String(m[1]).toLowerCase() === code
+      );
+    })[0] || null;
+  }
+
+  function productInfo(b) {
+    var m = masterFind(b);
+    if (!m) return null;
+    return {
+      sku: m[0],
+      barcode: m[1],
+      details: m[2],
+      vendorId: m[3],
+      categoryId: m[4]
+    };
+  }
+
+  function details(b) {
+    var m = masterFind(b);
+    return m ? m[2] : '';
+  }
+
+  function vendorInfo(b) {
+    var m = masterFind(b);
+    if (!m || !S.master || Array.isArray(S.master)) return null;
+    var v = S.master.vendors && S.master.vendors[m[3]];
+    return v || null;
+  }
+
+  function categoryName(b) {
+    var m = masterFind(b);
+    if (!m || !S.master || Array.isArray(S.master)) return '';
+    return S.master.categories && S.master.categories[m[4]] || '';
+  }
+
+  function sku(b) {
+    var m = masterFind(b);
+    return m ? m[0] : '';
+  }
+
+  function vendorLabel(b) {
+    var v = vendorInfo(b);
+    if (!v) return '';
+    var number = v[0] == null ? '' : String(v[0]);
+    var name = v[1] == null ? '' : String(v[1]);
+    return number + (name ? ' — ' + name : '');
+  }
+
+  function vendorName(b) {
+    var v = vendorInfo(b);
+    return v && v[1] != null ? String(v[1]) : '';
+  }
+
+  function returnabilityName(b) {
+    var v = vendorInfo(b);
+    if (!v || v[2] == null || !S.master || Array.isArray(S.master)) return '';
+    return S.master.returnability && S.master.returnability[v[2]] || '';
+  }
+
+
+
+  /* ROW COUNTS */
+  function persist() { save(K.rows, S.rows); }
+  function counts() {
+    $('storeCount').textContent = S.rows.length + ' items';
+    $('empty').classList.toggle('hidden', S.rows.length > 0);
+  }
+
+  /* --------------------------------
+     ITEM MODAL
+  -------------------------------- */
+  // Keep the edit modal sized to the visible viewport on mobile.
+  // When the on-screen keyboard opens, visualViewport.height reflects the
+  // reduced visible area, preventing the modal from being hidden behind it.
+  function updateModalViewportHeight() {
+    if (!window.visualViewport) return;
+    document.documentElement.style.setProperty(
+      '--visual-viewport-height',
+      window.visualViewport.height + 'px'
+    );
+  }
+
+  updateModalViewportHeight();
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', updateModalViewportHeight);
+    window.visualViewport.addEventListener('scroll', updateModalViewportHeight);
+  }
+
+  var modalState = {
+    row: null,
+    mode: null,
+    expiryDateLabel: null
+  };
+
+  function setModalValue(id, value) {
+    var el = $(id);
+    if (el) el.value = value == null ? '' : String(value);
+  }
+
+  function expiryLabelToIso(label) {
+    var m = String(label || '').trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    if (!m) return '';
+    return m[3] + '-' + m[2] + '-' + m[1];
+  }
+
+  function isoToExpiryLabel(value) {
+    var m = String(value || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    return m[3] + '-' + m[2] + '-' + m[1];
+  }
+
+  function getModalExpiryDates() {
+    return String($('modalExpiry').value || '').split(',').map(function (v) { return v.trim(); }).filter(Boolean);
+  }
+
+  function setModalExpiryDates(dates) {
+    var clean = dates.map(function (d) { return String(d || '').trim(); }).filter(Boolean);
+    $('modalExpiry').value = clean.join(', ');
+    renderModalExpiryDates();
+  }
+
+  var modalExpiryEditIndex = -1;
+
+  function renderModalExpiryDates() {
+    var list = $('modalExpiryDates');
+    if (!list) return;
+    var dates = getModalExpiryDates();
+    list.innerHTML = dates.length ? dates.map(function (date, i) {
+      return '<div class="expiry-date-chip"><span>' + esc(date) + '</span>' +
+        '<button type="button" class="expiry-date-edit" data-expiry-edit="' + i + '">Edit</button>' +
+        '<button type="button" class="expiry-date-delete" data-expiry-delete="' + i + '" aria-label="Remove ' + esc(date) + '">×</button></div>';
+    }).join('') : '<span class="expiry-date-empty">No expiry dates added</span>';
+
+    list.querySelectorAll('[data-expiry-edit]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var i = Number(this.dataset.expiryEdit);
+        var dates = getModalExpiryDates();
+        if (!dates[i]) return;
+        modalExpiryEditIndex = i;
+        $('modalExpiryPicker').value = expiryLabelToIso(dates[i]);
+        $('modalExpiryDateBtn').textContent = 'Update date';
+        $('modalExpiryPicker').focus();
+      });
+    });
+
+    list.querySelectorAll('[data-expiry-delete]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var i = Number(this.dataset.expiryDelete);
+        var dates = getModalExpiryDates();
+        dates.splice(i, 1);
+        if (modalExpiryEditIndex === i) modalExpiryEditIndex = -1;
+        else if (modalExpiryEditIndex > i) modalExpiryEditIndex--;
+        $('modalExpiryDateBtn').textContent = modalExpiryEditIndex >= 0 ? 'Update date' : 'Add date';
+        setModalExpiryDates(dates);
+      });
+    });
+  }
+
+  function addOrUpdateModalExpiryDate() {
+    var label = isoToExpiryLabel($('modalExpiryPicker').value);
+    if (!label) {
+      toast('Select an expiry date first', true);
+      return false;
+    }
+    var dates = getModalExpiryDates();
+
+    if (modalExpiryEditIndex >= 0) {
+      if (dates.some(function (d, i) { return i !== modalExpiryEditIndex && d === label; })) {
+        toast('That expiry date is already added', true);
+        return false;
+      }
+      dates[modalExpiryEditIndex] = label;
+      modalExpiryEditIndex = -1;
+      $('modalExpiryDateBtn').textContent = 'Add date';
+    } else {
+      if (dates.indexOf(label) !== -1) {
+        toast('That expiry date is already added', true);
+        return false;
+      }
+      dates.push(label);
+      dates.sort(function (a, b) {
+        return parseExpiryDates(a)[0].date - parseExpiryDates(b)[0].date;
+      });
+    }
+
+    $('modalExpiryPicker').value = '';
+    setModalExpiryDates(dates);
+    return true;
+  }
+
+    function openItemModal(row, mode, expiryDateLabel, focusFieldId) {
+    modalState.row = row;
+    modalState.mode = mode || 'store';
+    modalState.expiryDateLabel = expiryDateLabel || null;
+    modalExpiryEditIndex = -1;
+
+    var info = productInfo(row.b);
+
+    if (mode === 'expiry') {
+      $('itemModalTitle').textContent = 'Remove item';
+      $('itemModalSubtitle').textContent = info ? (info.details || 'Product details') : String(row.b || '');
+      $('modalExpiredQty').textContent = Number(row.expiredQty) || 0;
+      setModalValue('modalRemoveQty', '');
+      setModalValue('modalExpiryRemoveDate', expiryDateLabel || '');
+      $('modalRemoveBtn').disabled = false;
+      $('expiredRemovalPanel').classList.remove('hidden');
+      $('expiredQtyBlock').classList.remove('hidden');
+      $('expiryDateRemoveLabel').classList.toggle('hidden', !expiryDateLabel);
+      $('modalSaveBtn').classList.add('hidden');
+      $('modalDeleteBtn').classList.add('hidden');
+      $('modalBarcode').closest('label').classList.add('hidden');
+      $('modalPrice').closest('label').classList.add('hidden');
+      $('modalNotes').closest('label').classList.add('hidden');
+      $('modalExpiry').closest('.modal-expiry-editor').classList.add('hidden');
+      $('itemModal').classList.remove('hidden');
+      $('itemModal').setAttribute('aria-hidden', 'false');
+      setTimeout(function () { $('modalRemoveQty').focus(); }, 0);
+      return;
+    }
+
+    $('modalBarcode').closest('label').classList.remove('hidden');
+    $('modalPrice').closest('label').classList.remove('hidden');
+    $('modalNotes').closest('label').classList.remove('hidden');
+    $('modalExpiry').closest('.modal-expiry-editor').classList.remove('hidden');
+    $('expiredRemovalPanel').classList.add('hidden');
+    $('modalSaveBtn').classList.remove('hidden');
+    $('modalDeleteBtn').classList.toggle('hidden', row.sb === null);
+
+    setModalValue('modalBarcode', row.b || '');
+    setModalValue('modalPrice', row.p || '');
+    setModalValue('modalNotes', row.n || '');
+    setModalValue('modalExpiry', row.x || '');
+    $('modalExpiryPicker').value = '';
+    $('modalExpiryDateBtn').textContent = 'Add date';
+    renderModalExpiryDates();
+
+    $('itemModalTitle').textContent = row.sb === null ? 'Add item' : 'Edit item';
+    $('itemModalSubtitle').textContent = '';
+    $('itemModal').classList.remove('hidden');
+    $('itemModal').setAttribute('aria-hidden', 'false');
+
+    var targetField = $(focusFieldId || 'modalBarcode') || $('modalBarcode');
+    setTimeout(function () { targetField.focus(); }, 0);
+  }
+
+
+  function closeItemModal() {
+    $('itemModal').classList.add('hidden');
+    $('itemModal').setAttribute('aria-hidden', 'true');
+    modalState.row = null;
+    modalState.mode = null;
+    modalState.expiryDateLabel = null;
+  }
+
+  document.querySelectorAll('[data-modal-close]').forEach(function (el) {
+    el.addEventListener('click', closeItemModal);
+  });
+
+  /*
+   * EDIT UI KEYBOARD UX
+   * - Select text when an editable input receives focus.
+   * - Escape cancels the edit.
+   * - Enter moves to the next editable field.
+   * - Enter in the date field confirms the edit.
+   */
+  document.addEventListener('focusin', function (e) {
+    var el = e.target;
+    if (!el.matches('input, textarea, select')) return;
+    if (!el.closest('#itemModal')) return;
+    if (el.disabled || el.type === 'hidden') return;
+
+    if (typeof el.select === 'function' && el.type !== 'date') {
+      setTimeout(function () {
+        try { el.select(); } catch (_) {}
+      }, 0);
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if ($('itemModal').classList.contains('hidden')) return;
+
+    if (e.key === 'Escape' && !e.defaultPrevented) {
+      e.preventDefault();
+      closeItemModal();
+      return;
+    }
+
+    if (e.key !== 'Enter' || e.defaultPrevented) return;
+
+    var active = document.activeElement;
+    if (!active || !active.closest('#itemModal')) return;
+    if (active.tagName === 'BUTTON') return;
+
+    /*
+     * The date input has its own keydown handler. It commits the date
+     * and saves before this document-level handler receives the event.
+     */
+    if (active.type === 'date') {
+      e.preventDefault();
+      return;
+    }
+
+    var fields;
+    if (modalState.mode === 'expiry') {
+      fields = [$('modalRemoveQty')].filter(function (el) {
+        return el && !el.disabled && !el.closest('.hidden');
+      });
+    } else {
+      fields = Array.prototype.slice.call(
+        document.querySelectorAll('#itemModal [data-modal-field]')
+      ).filter(function (el) {
+        return !el.disabled && !el.closest('.hidden') && el.type !== 'hidden';
+      });
+    }
+
+    var index = fields.indexOf(active);
+    if (index === -1) return;
+
+    e.preventDefault();
+
+    if (index === fields.length - 1) {
+      if (modalState.mode === 'expiry') {
+        $('modalRemoveBtn').click();
+      } else {
+        $('modalSaveBtn').click();
+      }
+      return;
+    }
+
+    var next = fields[index + 1];
+    next.focus();
+
+    if (typeof next.select === 'function' && next.type !== 'date') {
+      setTimeout(function () {
+        try { next.select(); } catch (_) {}
+      }, 0);
+    }
+  });
+
+  $('modalExpiryDateBtn').addEventListener('click', addOrUpdateModalExpiryDate);
+
+  $('modalExpiryPicker').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+
+    if (modalState.mode === 'store') {
+      /* Enter on date = add/update if a date is chosen, then always save. */
+      if (this.value && !addOrUpdateModalExpiryDate()) return;
+      $('modalSaveBtn').click();
+      return;
+    }
+
+    if (this.value) addOrUpdateModalExpiryDate();
+  });
+
+  $('modalDeleteBtn').onclick = function () {
+    if (!modalState.row || modalState.mode !== 'store') return;
+    removeStoreItem(modalState.row);
+  };
+
+  function removeStoreItem(r) {
+    var i = S.rows.indexOf(r);
+    if (i < 0) return;
+
+    thisDisabledRemoveButton();
+
+    ensureLocalRowId(r);
+    var serverBarcode = r._serverBarcode || r.sb || null;
+
+    // Remove from the local UI immediately. If this row already exists on the
+    // server, queue the delete so it follows the same local-first/background
+    // sync model used by edits and expiry changes.
+    S.rows.splice(i, 1);
+    persist();
+    closeItemModal();
+    render();
+    toast('Entry removed from My Store');
+
+    if (!serverBarcode) {
+      updateBackgroundActivity();
+      return;
+    }
+
+    enqueueSyncItem({
+      type: 'delete',
+      localId: r._localId,
+      oldBarcode: serverBarcode
+    });
+  }
+
+  function thisDisabledRemoveButton() {
+    var btn = $('modalDeleteBtn');
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = 'Removing…';
+  }
+
+  $('modalSaveBtn').onclick = function () {
+    saveModalItem(this);
+  };
+
+  function rowSnapshot(r) {
+    return {
+      b: r.b,
+      p: r.p,
+      n: r.n,
+      x: r.x,
+      sb: r.sb,
+      expiredQty: r.expiredQty,
+      editing: r.editing,
+      _localId: r._localId,
+      _serverBarcode: r._serverBarcode || r.sb || null
+    };
+  }
+
+  function applyRowSnapshot(r, snap) {
+    if (!r || !snap) return;
+    r.b = snap.b;
+    r.p = snap.p;
+    r.n = snap.n;
+    r.x = snap.x;
+    r.sb = snap.sb;
+    r.expiredQty = snap.expiredQty;
+    r.editing = snap.editing;
+    r._localId = snap._localId || r._localId;
+    r._serverBarcode = snap._serverBarcode || snap.sb || null;
+  }
+
+  function saveModalItem(btn) {
+    var r = modalState.row;
+    if (!r) return;
+
+    var barcode = String($('modalBarcode').value || '').trim();
+    var expiry = String($('modalExpiry').value || '').trim();
+    var price = $('modalPrice').value;
+    var notes = $('modalNotes').value;
+
+    if (!barcode) return toast('Enter a barcode first', true);
+    if (!validExpiryInput(expiry)) return toast('Use dd-mm-yyyy dates separated by commas', true);
+
+    ensureLocalRowId(r);
+    if (r._serverBarcode === undefined) r._serverBarcode = r.sb || null;
+
+    // Local state is authoritative for the UI. Persist it first, then queue
+    // the exact change for background synchronization with the user's sheet.
+    r.b = barcode;
+    r.p = price;
+    r.n = notes;
+    r.x = expiry;
+    r.editing = false;
+
+    if (S.rows.indexOf(r) === -1) S.rows.push(r);
+
+    // A newer local edit supersedes any failed older edit for the same row.
+    // Keeping both would allow a later retry to accidentally overwrite the
+    // user's newest local state.
+    syncQueue = syncQueue.filter(function (item) {
+      return !(item.localId === r._localId && item.status === 'failed');
+    });
+
+    var q = {
+      type: 'upsert',
+      localId: r._localId,
+      oldBarcode: r._serverBarcode || null,
+      useCurrentServerBarcode: false,
+      payload: {
+        barcode: barcode,
+        price: price,
+        notes: notes,
+        expiryDates: expiry
+      }
+    };
+
+    // If another edit for this same local row is already queued, this edit
+    // must wait for the previous server update to establish the new barcode.
+    if (syncQueue.some(function (item) { return item.localId === r._localId && item.status !== 'failed'; })) {
+      q.useCurrentServerBarcode = true;
+    }
+
+    persist();
+    enqueueSyncItem(q);
+    closeItemModal();
+    render();
+  }
+
+  $('modalRemoveBtn').onclick = function () {
+    removeFromExpiryModal(this);
+  };
+
+  function removeFromExpiryModal(btn) {
+    var r = modalState.row;
+    if (!r) return;
+
+    var raw = String($('modalRemoveQty').value || '').trim();
+    var qty = Number(raw);
+    if (!raw || !isFinite(qty) || qty <= 0 || Math.floor(qty) !== qty) {
+      return toast('Enter a whole quantity greater than zero', true);
+    }
+
+    var isExpiryDateRemoval = !!modalState.expiryDateLabel;
+    var available = Number(r.expiredQty) || 0;
+    if (!isExpiryDateRemoval && qty > available) {
+      return toast('Quantity cannot be greater than the expired quantity (' + available + ')', true);
+    }
+
+    ensureLocalRowId(r);
+    if (r._serverBarcode === undefined) r._serverBarcode = r.sb || null;
+
+    var currentDates = parseExpiryDates(r.x).map(function (x) { return x.label; });
+    var nextDates = currentDates.slice();
+    var nextExpiredQty = available;
+
+    if (isExpiryDateRemoval) {
+      var removeLabel = String(modalState.expiryDateLabel);
+      var before = nextDates.length;
+      nextDates = nextDates.filter(function (d) { return d !== removeLabel; });
+      if (nextDates.length === before) {
+        return toast('That expiry date is no longer in the local record', true);
+      }
+      nextExpiredQty += qty;
+    } else {
+      nextExpiredQty -= qty;
+    }
+
+    // Local state is authoritative. Apply the expiry change immediately and
+    // persist it before creating the background sync operation.
+    r.x = nextDates.join(', ');
+    r.expiredQty = nextExpiredQty;
+    persist();
+    closeItemModal();
+    renderExpiry();
+    render();
+
+    // Queue the complete desired expiry state, not the individual operation.
+    // This allows failed + later changes for the same row to collapse into one
+    // sheet call during retry.
+    var q = {
+      type: 'expiryState',
+      localId: r._localId,
+      oldBarcode: r._serverBarcode || r.sb || null,
+      useCurrentServerBarcode: false,
+      payload: {
+        expiryDates: r.x || '',
+        expiredQty: Number(r.expiredQty) || 0
+      }
+    };
+
+    if (syncQueue.some(function (item) {
+      return item.localId === r._localId && item.status !== 'failed';
+    })) {
+      q.useCurrentServerBarcode = true;
+    }
+
+    // A newer local expiry state supersedes an older failed expiry operation.
+    syncQueue = syncQueue.filter(function (item) {
+      return !(item.localId === r._localId && item.type === 'expiryState' && item.status === 'failed');
+    });
+
+    enqueueSyncItem(q);
+  }
+
+  function formatExpiryList(val) {
+    return String(val || '')
+      .split(',')
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  /* RENDER MY STORE */
+  function render() {
+    $('whoName').textContent = S.user || '';
+    updateUserStatus();
+
+    $('rows').innerHTML = S.rows.map(function (r, i) {
+      var v = vendorInfo(r.b) || [];
+      var vendorCode = v[0] == null ? '' : String(v[0]);
+      var vendorNameText = v[1] == null ? '' : String(v[1]);
+
+      var categoryDetails = categoryName(r.b);
+      var returnabilityDetails = returnabilityName(r.b);
+      var expiryText = formatExpiryList(r.x);
+      var notesText = r.n == null ? '' : String(r.n);
+
+      var stateClass = r.editing ? ' edited' : '';
+
+      return '<article class="store-item-card' + stateClass + '" data-i="' + i + '">' +
+        '<button type="button" class="store-card-info" data-act="info" aria-label="Show or hide details">i</button>' +
+
+        '<div class="store-card-row store-card-row-1">' +
+          esc(r.b || '') +
+        '</div>' +
+
+        '<div class="store-card-row store-card-row-2">' +
+          esc(r.p == null ? '' : r.p) +
+        '</div>' +
+
+        '<div class="store-card-row store-card-row-3">' +
+          esc(joinWithDash(sku(r.b), details(r.b))) +
+        '</div>' +
+
+        '<div class="store-card-row store-card-row-4">' +
+          esc(joinWithDash(vendorCode, vendorNameText)) +
+        '</div>' +
+
+        '<div class="store-card-row store-card-row-5">' +
+          esc(joinWithDash(categoryDetails, returnabilityDetails)) +
+        '</div>' +
+
+        '<div class="store-card-row store-card-row-6">' +
+          esc(expiryText) +
+        '</div>' +
+
+        '<div class="store-card-row store-card-row-7">' +
+          esc(notesText) +
+        '</div>' +
+      '</article>';
+    }).join('');
+
+    counts();
+    renderExpiry();
+  }
+
+  function joinWithDash(a, b) {
+    a = a == null ? '' : String(a).trim();
+    b = b == null ? '' : String(b).trim();
+    if (a && b) return a + ' - ' + b;
+    return a || b;
+  }
+
+  $('rows').addEventListener('click', function (e) {
+    var info = e.target.closest('[data-act="info"]');
+
+    if (info) {
+      e.stopPropagation();
+
+      var card = info.closest('.store-item-card');
+      if (!card) return;
+
+      var expanded = card.classList.toggle('expanded');
+      info.textContent = expanded ? '−' : 'i';
+      info.setAttribute('aria-label', expanded ? 'Hide details' : 'Show details');
+      return;
+    }
+
+    var card = e.target.closest('.store-item-card');
+    if (!card) return;
+
+    var i = +card.dataset.i;
+    var r = S.rows[i];
+    if (r) openItemModal(r, 'store');
+  });
+
+    /* --------------------------------
+     MY STORE BARCODE INPUT & SCANNER
+  -------------------------------- */
+  function findStoreRowByBarcode(code) {
+    var target = String(code || '').trim().toLowerCase();
+    if (!target) return null;
+
+    return S.rows.find(function (r) {
+      return String(r && r.b ? r.b : '').trim().toLowerCase() === target;
+    }) || null;
+  }
+
+    function handleStoreBarcodeLookup(rawCode) {
+    var code = String(rawCode || '').trim();
+    if (!code) return;
+
+    var existing = findStoreRowByBarcode(code);
+    if ($('storeBarcodeInput')) {
+      $('storeBarcodeInput').value = '';
+    }
+
+    if (existing) {
+      openItemModal(existing, 'store', null, 'modalExpiryPicker');
+      return;
+    }
+
+    openItemModal({
+      b: code,
+      p: '',
+      n: '',
+      x: '',
+      sb: null,
+      expiredQty: 0,
+      editing: false
+    }, 'store', null, 'modalExpiryPicker');
+  }
+
+
+  $('storeBarcodeInput').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    handleStoreBarcodeLookup(this.value);
+  });
+
+  var barcodeScanner = null;
+  var scannerActive = false;
+
+  async function stopBarcodeScanner() {
+    var modal = $('scannerModal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+
+    if (barcodeScanner && scannerActive) {
+      try {
+        await barcodeScanner.stop();
+      } catch (_) {}
+      try {
+        await barcodeScanner.clear();
+      } catch (_) {}
+    }
+
+    scannerActive = false;
+  }
+
+  async function startBarcodeScanner() {
+    var modal = $('scannerModal');
+    var statusEl = $('scannerStatus');
+    if (!modal) return;
+
+    if (!window.Html5Qrcode) {
+      toast('Barcode scanner library could not load.', true);
+      return;
+    }
+
+    await stopBarcodeScanner();
+
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+    if (statusEl) statusEl.textContent = 'Starting camera…';
+
+    try {
+      if (!barcodeScanner) {
+        barcodeScanner = new window.Html5Qrcode('barcodeReader');
+      }
+
+      await barcodeScanner.start(
+        { facingMode: 'environment' },
+        {
+          fps: 10,
+          qrbox: function (viewfinderWidth, viewfinderHeight) {
+            var w = Math.max(180, Math.floor(viewfinderWidth * 0.8));
+            var h = Math.max(90, Math.floor(Math.min(viewfinderHeight * 0.45, 180)));
+            return { width: w, height: h };
+          }
+        },
+        async function (decodedText) {
+          if (!scannerActive) return;
+          scannerActive = false;
+          var code = String(decodedText || '').trim();
+          await stopBarcodeScanner();
+          if (code) handleStoreBarcodeLookup(code);
+        },
+        function () {
+          // Ignore per-frame decode misses while scanning.
+        }
+      );
+
+      scannerActive = true;
+      if (statusEl) statusEl.textContent = 'Point your camera at a barcode';
+    } catch (err) {
+      await stopBarcodeScanner();
+      toast(
+        'Could not open camera: ' + (err && err.message ? err.message : 'Permission denied or unavailable'),
+        true
+      );
+    }
+  }
+
+  $('scanBarcodeBtn').addEventListener('click', function () {
+    startBarcodeScanner();
+  });
+
+  document.querySelectorAll('[data-scanner-close]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      stopBarcodeScanner();
+    });
+  });
+
+  
+
+  /* CONFIRM EDIT TO USER SHEET */
+  function validExpiryInput(value) {
+    var raw = String(value || '').trim();
+    if (!raw) return true;
+    return raw.split(',').every(function (part) {
+      var m = part.trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
+      if (!m) return false;
+      var d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+      return d.getFullYear() === Number(m[3]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[1]);
+    });
+  }
+
+  /* REMOVE ENTRY */
+  function removeRow(i) {
+    var r = S.rows[i];
+    if (!r) return;
+    removeStoreItem(r);
+  }
+
+  /* --------------------------------
+     SEARCH TAB
+     Lookup only. Does not add to My Store.
+  -------------------------------- */
+
+  $('scan').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+
+    var code = this.value.trim();
+
+    if (!code) return;
+
+    var m = masterFind(code);
+
+    if (m) {
+      $('match').textContent =
+        'Found: ' + m[0] + ' – ' + m[2];
+    } else {
+      $('match').textContent =
+        'Barcode not found in master database.';
+    }
+
+    this.value = '';
+  });
+
+  /* --------------------------------
+     UPDATE DB
+     Fetch latest master list.
+  -------------------------------- */
+
+  $('syncBtn').onclick = async function () {
+    $('userDropdown').classList.add('hidden');
+
+    var b = this;
+
+    b.disabled = true;
+    b.textContent = '⟳ Updating…';
+
+    var m = await call('api_getMaster', S.token);
+
+    b.disabled = false;
+    b.textContent = '⟳ Refresh DB';
+
+    if (m.error === 'AUTH') {
+      return forceLogout();
+    }
+
+    if (!m.ok) {
+      // Only report Offline when the browser is actually offline. A server-side
+      // failure (for example Drive permission/file access) is not an offline
+      // condition. Keep the saved database, but show the real failure.
+      if (!navigator.onLine || m.error === 'NETWORK') {
+        return toast('Offline – using the saved database', true);
+      }
+      return toast('Database update failed: ' + (m.message || m.error || 'Unknown server error') + ' – using the saved database', true);
+    }
+
+    // The server returns the Drive file contents unchanged.
+    // Store the raw JSON in localStorage and parse it only in the browser.
+    var masterRaw = typeof m.data === 'string' ? m.data : JSON.stringify(m.data);
+
+    try {
+      S.master = JSON.parse(masterRaw);
+    } catch (e) {
+      return toast('Database file contains invalid JSON.', true);
+    }
+
+    if (!saveMasterRaw(masterRaw)) {
+      return toast('Database is too large for localStorage.', true);
+    }
+
+    save(K.mt, m.at);
+
+    render();
+
+    toast('Database updated (' + masterProducts().length + ' items)');
+  };
+
+  /* --------------------------------
+     REFRESH STORE FROM USER SHEET
+  -------------------------------- */
+
+  $('refreshStoreBtn').onclick = async function () {
+    $('userDropdown').classList.add('hidden');
+    var b = this;
+    b.disabled = true;
+    b.textContent = '↻ Refreshing…';
+
+    var res = await call('api_getUser', S.token);
+
+    b.disabled = false;
+    b.textContent = '↻ Refresh Store';
+
+    if (res.error === 'AUTH') return forceLogout();
+    if (!res.ok) return toast('Could not refresh store. Check your connection.', true);
+
+    // Replace all local My Store rows with the complete user-sheet contents.
+    S.rows = res.data.map(function (x) {
+      return {
+        b: x[0],
+        p: x[1],
+        n: x[2],
+        x: x[3] || '',
+        expiredQty: Number(x[4]) || 0,
+        sb: x[0],
+        editing: false
+      };
+    });
+
+    persist();
+    render();
+    toast('My Store refreshed (' + S.rows.length + ' items)');
+  };
+
+  /* --------------------------------
+     EXPIRY MONITORING
+  -------------------------------- */
+  var expiryRange = 'daily';
+  var expiryVendorFilter = '';
+
+  function vendorFilterOptions() {
+    var select = $('expiryVendorFilter');
+    if (!select) return;
+
+    var current = expiryVendorFilter;
+    var vendors = S.master && !Array.isArray(S.master) ? (S.master.vendors || {}) : {};
+    var ids = Object.keys(vendors).sort(function (a, b) {
+      var an = vendors[a] && vendors[a][1] != null ? String(vendors[a][1]) : '';
+      var bn = vendors[b] && vendors[b][1] != null ? String(vendors[b][1]) : '';
+      return an.localeCompare(bn);
+    });
+
+    select.innerHTML = '<option value="">All Vendors</option>' + ids.map(function (id) {
+      var v = vendors[id] || [];
+      var number = v[0] == null ? '' : String(v[0]);
+      var name = v[1] == null ? '' : String(v[1]);
+      var label = number && name ? number + ' — ' + name : number || name || ('Vendor ' + id);
+      return '<option value="' + esc(id) + '">' + esc(label) + '</option>';
+    }).join('');
+
+    if (ids.indexOf(String(current)) !== -1) {
+      select.value = String(current);
+    } else {
+      expiryVendorFilter = '';
+      select.value = '';
+    }
+  }
+
+  function matchesExpiryVendor(row) {
+    if (!expiryVendorFilter) return true;
+    var m = masterFind(row.b);
+    return !!m && String(m[3]) === String(expiryVendorFilter);
+  }
+
+  function parseExpiryDates(value) {
+    return String(value || '').split(',').map(function (part) {
+      var m = part.trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
+      if (!m) return null;
+      var d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
+      if (d.getFullYear() !== Number(m[3]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[1])) return null;
+      d.setHours(0, 0, 0, 0);
+      return { date: d, label: part.trim() };
+    }).filter(Boolean);
+  }
+
+  function renderExpiry() {
+    vendorFilterOptions();
+
+    if (expiryRange === 'expired') {
+      var recorded = S.rows.filter(function (r) { return Number(r.expiredQty) > 0 && matchesExpiryVendor(r); })
+        .sort(function (a, b) { return String(a.b).localeCompare(String(b.b)); });
+      if (!recorded.length) {
+        $('expiryList').innerHTML = '<div class="expiry-empty">No expired quantities recorded yet.</div>';
+        return;
+      }
+      $('expiryList').innerHTML = '<table class="expiry-table"><thead><tr><th>Barcode</th><th>Details</th><th>Vendor</th><th>Returnability</th><th>Expired Qty</th><th>Action</th></tr></thead><tbody>' +
+        recorded.map(function (r, i) {
+          return '<tr><td>' + esc(r.b) + '</td><td>' + esc(details(r.b)) + '</td><td>' + esc(vendorName(r.b)) + '</td><td>' + esc(returnabilityName(r.b)) + '</td><td>' + esc(r.expiredQty) + '</td>' +
+            '<td><button class="primary" data-expired-remove="' + i + '">Remove</button></td></tr>';
+        }).join('') + '</tbody></table>';
+
+      $('expiryList').querySelectorAll('[data-expired-remove]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var row = recorded[Number(btn.dataset.expiredRemove)];
+          openItemModal(row, 'expiry');
+        });
+      });
+      return;
+    }
+
+    var days = expiryRange === 'daily' ? 2 : expiryRange === 'weekly' ? 7 : 30;
+    var today = new Date(); today.setHours(0, 0, 0, 0);
+    var items = [];
+    S.rows.forEach(function (r) {
+      if (!matchesExpiryVendor(r)) return;
+      var relevant = parseExpiryDates(r.x).filter(function (x) {
+        var diff = Math.floor((x.date.getTime() - today.getTime()) / 86400000);
+        return diff <= days;
+      }).sort(function (a, b) { return a.date - b.date; });
+      if (relevant.length) items.push({ row: r, dates: relevant });
+    });
+    items.sort(function (a, b) { return a.dates[0].date - b.dates[0].date; });
+    if (!items.length) {
+      $('expiryList').innerHTML = '<div class="expiry-empty">No items expiring in this period.</div>';
+      return;
+    }
+    $('expiryList').innerHTML = '<table class="expiry-table"><thead><tr><th>Barcode</th><th>Details</th><th>Vendor</th><th>Returnability</th><th>Expiry Dates</th><th>Action</th></tr></thead><tbody>' +
+      items.map(function (item, i) {
+        var dateHtml = item.dates.map(function (x) {
+          var diff = Math.floor((x.date.getTime() - today.getTime()) / 86400000);
+          var cls = diff < 0 ? 'expiry-overdue' : 'expiry-soon';
+          var suffix = diff < 0 ? ' (Expired)' : diff === 0 ? ' (Today)' : ' (in ' + diff + 'd)';
+          return '<span class="' + cls + '">' + esc(x.label + suffix) + '</span>';
+        }).join('<br>');
+        return '<tr><td>' + esc(item.row.b) + '</td><td>' + esc(details(item.row.b)) + '</td><td>' + esc(vendorName(item.row.b)) + '</td><td>' + esc(returnabilityName(item.row.b)) + '</td><td>' + dateHtml + '</td>' +
+          '<td><button class="primary" data-expiry-remove="' + i + '">Remove</button></td></tr>';
+      }).join('') + '</tbody></table>';
+
+    $('expiryList').querySelectorAll('[data-expiry-remove]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var item = items[Number(btn.dataset.expiryRemove)];
+        var nearestDate = item.dates[0];
+        openItemModal(item.row, 'expiry', nearestDate.label);
+      });
+    });
+  }
+
+
+  document.querySelectorAll('.subtab').forEach(function (button) {
+    button.addEventListener('click', function () {
+      expiryRange = this.dataset.expiry;
+      document.querySelectorAll('.subtab').forEach(function (b) { b.classList.toggle('active', b === button); });
+      renderExpiry();
+    });
+  });
+
+  $('expiryVendorFilter').addEventListener('change', function () {
+    expiryVendorFilter = this.value;
+    renderExpiry();
+  });
+
+  /* --------------------------------
+     NAVIGATION & USER DROPDOWNS
+  -------------------------------- */
+
+  var navMenuBtn = $('navMenuBtn');
+  var navDropdown = $('navDropdown');
+  var desktopUserMount = $('desktopUserMount');
+  var mobileUserMount = $('mobileUserMount');
+
+  function placeUserMenu() {
+    var menu = document.querySelector('#appView .user-menu');
+    if (!menu || !desktopUserMount || !mobileUserMount) return;
+    var isMobile = window.innerWidth <= 600;
+    var target = isMobile ? mobileUserMount : desktopUserMount;
+    if (menu.parentElement !== target) {
+      target.appendChild(menu);
+    }
+  }
+
+  placeUserMenu();
+  window.addEventListener('resize', placeUserMenu);
+
+  function closeNavDropdown() {
+    if (!navDropdown || !navMenuBtn) return;
+    navDropdown.classList.remove('open');
+    navMenuBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  if (navMenuBtn && navDropdown) {
+    navMenuBtn.onclick = function (e) {
+      e.stopPropagation();
+      $('userDropdown').classList.add('hidden');
+      var isOpen = navDropdown.classList.toggle('open');
+      navMenuBtn.setAttribute('aria-expanded', String(isOpen));
+    };
+
+    navDropdown.onclick = function (e) {
+      e.stopPropagation();
+    };
+  }
+
+  $('who').onclick = function (e) {
+    e.stopPropagation();
+    closeNavDropdown();
+    $('userDropdown').classList.toggle('hidden');
+  };
+
+  $('userDropdown').onclick = function (e) {
+    e.stopPropagation();
+  };
+
+  document.addEventListener('click', function () {
+    $('userDropdown').classList.add('hidden');
+    closeNavDropdown();
+  });
+
+  /* --------------------------------
+     TAB NAVIGATION
+  -------------------------------- */
+
+  function switchTab(tabId) {
+    document.querySelectorAll('.tab').forEach(function (tab) {
+      tab.classList.toggle(
+        'active',
+        tab.dataset.tab === tabId
+      );
+    });
+
+    document.querySelectorAll('.tab-content').forEach(function (section) {
+      section.classList.toggle(
+        'active',
+        section.id === tabId
+      );
+    });
+
+    try {
+      sessionStorage.setItem('inv_active_tab', tabId);
+    } catch (e) {}
+  }
+
+  document.querySelectorAll('.tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      switchTab(this.dataset.tab);
+      closeNavDropdown();
+    });
+  });
+
+  /* --------------------------------
+     LOGIN / LOGOUT
+  -------------------------------- */
+
+  refreshLoginGuardUI();
+  $('loginBtn').onclick = doLogin;
+
+  $('pass').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      doLogin();
+    }
+  });
+
+  $('logoutBtn').onclick = async function () {
+    $('userDropdown').classList.add('hidden');
+
+    if (S.token) {
+      await call('api_logout', S.token);
+    }
+
+    forceLogout();
+  };
+
+  /* --------------------------------
+     LOGIN BRUTE-FORCE GUARD
+     Session-scoped only: nothing is written to Script Properties.
+     sessionStorage keeps the guard for this browser tab/session.
+  -------------------------------- */
+  var LOGIN_GUARD_KEY = 'inv_login_guard_v1';
+
+  function readLoginGuard() {
+    try {
+      var raw = sessionStorage.getItem(LOGIN_GUARD_KEY);
+      var g = raw ? JSON.parse(raw) : null;
+      if (!g || typeof g !== 'object') return { attempts: 0, lockedUntil: 0 };
+      return {
+        attempts: Math.max(0, Number(g.attempts) || 0),
+        lockedUntil: Math.max(0, Number(g.lockedUntil) || 0)
+      };
+    } catch (e) {
+      return { attempts: 0, lockedUntil: 0 };
+    }
+  }
+
+  function writeLoginGuard(g) {
+    try {
+      sessionStorage.setItem(LOGIN_GUARD_KEY, JSON.stringify(g));
+    } catch (e) {}
+  }
+
+  function clearLoginGuard() {
+    try { sessionStorage.removeItem(LOGIN_GUARD_KEY); } catch (e) {}
+  }
+
+  function loginLockSeconds(g) {
+    var remaining = Math.ceil((g.lockedUntil - Date.now()) / 1000);
+    return Math.max(0, remaining);
+  }
+
+  function loginLockMessage(seconds) {
+    return 'Too many failed login attempts. Try again in ' + seconds + ' second' + (seconds === 1 ? '' : 's') + '.';
+  }
+
+  var loginGuardTimer = null;
+
+  function refreshLoginGuardUI() {
+    var g = readLoginGuard();
+    var seconds = loginLockSeconds(g);
+    var btn = $('loginBtn');
+    var msg = $('loginMsg');
+
+    if (seconds > 0) {
+      if (btn) btn.disabled = true;
+      if (msg) msg.textContent = loginLockMessage(seconds);
+
+      if (!loginGuardTimer) {
+        loginGuardTimer = setInterval(function () {
+          var current = readLoginGuard();
+          var left = loginLockSeconds(current);
+
+          if (left > 0) {
+            if (btn) btn.disabled = true;
+            if (msg) msg.textContent = loginLockMessage(left);
+          } else {
+            clearInterval(loginGuardTimer);
+            loginGuardTimer = null;
+            current.lockedUntil = 0;
+            writeLoginGuard(current);
+            if (btn) btn.disabled = false;
+            if (msg) msg.textContent = '';
+          }
+        }, 250);
+      }
+      return true;
+    }
+
+    if (loginGuardTimer) {
+      clearInterval(loginGuardTimer);
+      loginGuardTimer = null;
+    }
+    if (btn) btn.disabled = false;
+    return false;
+  }
+
+  function registerFailedLogin() {
+    var g = readLoginGuard();
+    g.attempts += 1;
+
+    // 1st failure = 5s, 2nd = 10s, 3rd = 20s, ...
+    var seconds = 5 * Math.pow(2, g.attempts - 1);
+    g.lockedUntil = Date.now() + (seconds * 1000);
+    writeLoginGuard(g);
+    refreshLoginGuardUI();
+  }
+
+  async function doLogin() {
+    // Enforce the session-scoped lock before making any login request.
+    if (refreshLoginGuardUI()) return;
+
+    var u = $('user').value.trim();
+    var p = $('pass').value;
+
+    if (!u || !p) {
+      $('loginMsg').textContent = 'Enter username and password.';
+      return;
+    }
+
+    $('loginBtn').disabled = true;
+    $('loginMsg').textContent = 'Signing in…';
+
+    var r = await call('api_login', u, p);
+
+    if (!r.ok) {
+      if (r.error === 'BAD_LOGIN') {
+        registerFailedLogin();
+      } else {
+        // Network/server errors do not count as brute-force attempts.
+        $('loginBtn').disabled = false;
+        $('loginMsg').textContent =
+          r.error === 'NETWORK'
+            ? 'You must be online to log in.'
+            : 'Unable to sign in right now.';
+      }
+      return;
+    }
+
+    // A successful authentication clears the progressive lockout for this
+    // browser session.
+    clearLoginGuard();
+    refreshLoginGuardUI();
+
+    $('pass').value = '';
+    $('loginMsg').textContent = '';
+
+    S = {
+      token: r.token,
+      user: r.user,
+      master: { vendors: {}, categories: {}, returnability: {}, products: [] },
+      rows: [],
+      };
+
+    save(K.token, S.token);
+    save(K.user, S.user);
+    save(K.rows, []);
+    loadSyncQueue();
+
+    show('app');
+    render();
+
+    switchTab('searchTab');
+
+    // Refresh the master database and load the user's sheet only when there
+    // are no locally queued changes that could be overwritten.
+    $('syncBtn').click();
+    if (!syncQueue.length) pullUser();
+  }
+
+  async function pullUser() {
+    // The local copy is authoritative while there are unsynced changes.
+    if (syncQueue.length) return;
+
+    var res = await call('api_getUser', S.token);
+
+    if (res.error === 'AUTH') {
+      return forceLogout();
+    }
+
+    if (!res.ok) {
+      return;
+    }
+
+    S.rows = res.data.map(function (x) {
+      return {
+        b: x[0],
+        p: x[1],
+        n: x[2],
+        x: x[3] || '',
+        expiredQty: Number(x[4]) || 0,
+        sb: x[0],
+        _localId: 'row_' + String(x[0]),
+        _serverBarcode: x[0]
+      };
+    });
+
+    persist();
+    render();
+  }
+
+  function forceLogout() {
+    syncQueue = [];
+    syncRunning = false;
+    updateBackgroundActivity();
+
+    try {
+      localStorage.removeItem(K.token);
+      localStorage.removeItem(K.user);
+      localStorage.removeItem(K.master);
+      localStorage.removeItem(K.rows);
+      localStorage.removeItem(K.mt);
+    } catch (e) {}
+
+    S = {
+      token: null,
+      user: null,
+      master: { vendors: {}, categories: {}, returnability: {}, products: [] },
+      rows: [],
+      };
+
+    $('userDropdown').classList.add('hidden');
+    closeNavDropdown();
+
+    show('login');
+  }
+
+  /* --------------------------------
+     NETWORK STATUS
+  -------------------------------- */
+
+  window.addEventListener('online', function () {
+    updateUserStatus();
+    drainSyncQueue();
+  });
+
+  window.addEventListener('offline', function () {
+    updateUserStatus();
+  });
+
+  /* --------------------------------
+     BOOT
+     Load cached data first.
+  -------------------------------- */
+
+  updateUserStatus();
+
+  S.token = load(K.token, null);
+
+  if (!S.token) {
+    show('login');
+    return;
+  }
+
+  S.user = load(K.user, '');
+  loadSyncQueue();
+
+  // Master DB is persisted as raw JSON text in localStorage.
+  // Parse it in the browser only when restoring the application state.
+  var savedMaster = loadMasterRaw();
+  S.master = savedMaster || { vendors: {}, categories: {}, returnability: {}, products: [] };
+
+  S.rows = load(K.rows, []).map(function (r) { ensureLocalRowId(r); r.editing = false; delete r.backup; delete r._bgBase; delete r._bgVersion; delete r._bgConfirmed; delete r._bgPending; r._serverBarcode = r._serverBarcode === undefined ? (r.sb || null) : r._serverBarcode; return r; });
+  S.del = load(K.del, []);
+
+  show('app');
+  render();
+  updateBackgroundActivity();
+  drainSyncQueue();
+
+  // Restore the previously selected tab.
+  var savedTab = 'searchTab';
+
+  try {
+    savedTab = sessionStorage.getItem('inv_active_tab') || 'searchTab';
+  } catch (e) {}
+
+  var validTabs = [
+    'searchTab',
+    'priceTab',
+    'expiryTab',
+    'inventoryTab',
+    'stockTab',
+    'receiveTab'
+  ];
+
+  if (validTabs.indexOf(savedTab) === -1) {
+    savedTab = 'searchTab';
+  }
+
+  switchTab(savedTab);
+
+  // Verify saved login token in the background.
+  call('api_check', S.token).then(function (r) {
+    if (r.error === 'AUTH') {
+      return forceLogout();
+    }
+
+    if (r.ok) {
+
+      // Never overwrite local-first changes that are still waiting to sync.
+      if (!syncQueue.length) pullUser();
+
+      if (!masterProducts().length) {
+        $('syncBtn').click();
+      }
+    }
+  });
+
+})();

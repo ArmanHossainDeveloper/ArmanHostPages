@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div id="loginView" class="card login-card hidden">
+    <h1>📦 Inventory Manager</h1>
+    <input id="user" placeholder="Username" autocomplete="username" autocapitalize="off">
+    <input id="pass" type="password" placeholder="Password" autocomplete="current-password">
+    <button id="loginBtn" class="primary wide">Log in</button>
+    <p id="loginMsg" class="msg"></p>
+  </div>
+
+  <div id="appView" class="hidden">
+    <div class="app-shell">
+
+      <aside class="sidebar">
+        <div class="sidebar-user-slot">
+          <div id="desktopUserMount"></div>
+        </div>
+
+        <div id="navDropdown" class="nav-dropdown">
+          <div class="tab-list">
+            <button class="tab active" data-tab="searchTab">Search</button>
+            <button class="tab" data-tab="priceTab">Price Check</button>
+            <button class="tab" data-tab="expiryTab">Expiry Monitoring</button>
+            <button class="tab" data-tab="inventoryTab">My Store</button>
+            <button class="tab" data-tab="stockTab">Inventory</button>
+            <button class="tab" data-tab="receiveTab">Receive Items</button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="app-body">
+        <div class="top-bar">
+          <button id="navMenuBtn" class="nav-menu-btn" type="button" aria-label="Toggle navigation menu" aria-expanded="false">☰</button>
+          <span class="spacer"></span>
+
+          <div id="mobileUserMount">
+            <div class="user-menu">
+              <button id="bgActivity" class="bg-activity hidden" type="button" aria-label="Background sync in progress" title="Background sync in progress"></button>
+              <button id="who" class="user-button">
+                <span id="whoName"></span>
+                <span class="chevron">▾</span>
+              </button>
+
+              <div id="userDropdown" class="dropdown hidden">
+                <button id="syncBtn" class="dropdown-item">⟳ Refresh DB</button>
+                <button id="refreshStoreBtn" class="dropdown-item">↻ Refresh Store</button>
+                <button id="logoutBtn" class="dropdown-item logout-item">Log out</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <main>
+
+          <!-- SEARCH -->
+          <section id="searchTab" class="tab-content active">
+            <section class="card">
+              <h2>Search Products</h2>
+              <input
+                id="scan"
+                placeholder="🔍 Scan or type barcode / SKU, then press Enter"
+                autocomplete="off"
+              >
+              <div id="match" class="msg"></div>
+            </section>
+          </section>
+
+          <!-- PRICE CHECK -->
+          <section id="priceTab" class="tab-content">
+            <section class="card">
+              <h2>Price Check</h2>
+              <p class="placeholder-text">
+                Price Check will be available here.
+              </p>
+            </section>
+          </section>
+
+          <!-- EXPIRY MONITORING -->
+          <section id="expiryTab" class="tab-content">
+            <section class="card">
+              <h2>Expiry Monitoring</h2>
+              <div class="expiry-controls">
+                <div class="subtabs">
+                  <button class="subtab active" data-expiry="daily">Daily Expiry</button>
+                  <button class="subtab" data-expiry="weekly">Weekly Expiry</button>
+                  <button class="subtab" data-expiry="monthly">Monthly Expiry</button>
+                  <button class="subtab" data-expiry="expired">Expired Items</button>
+                </div>
+                <div class="expiry-vendor-control">
+                  <select id="expiryVendorFilter" class="expiry-vendor-filter">
+                    <option value="">All Vendors</option>
+                  </select>
+                </div>
+              </div>
+              <div id="expiryList" class="scroll"></div>
+            </section>
+          </section>
+		  
+		  
+		  <!-- MY STORE -->
+          <section id="inventoryTab" class="tab-content">
+            <section class="card">
+              <div class="store-header-block">
+                <div class="row store-top-row">
+                  <div class="store-heading">
+                    <h2>Total: </h2>
+                    <small id="storeCount">0 items</small>
+                  </div>
+                </div>
+
+                <div class="store-barcode-controls">
+                  <input
+                    id="storeBarcodeInput"
+                    class="store-barcode-input"
+                    placeholder="Type barcode and press Enter"
+                    autocomplete="off"
+                  >
+                  <button type="button" id="scanBarcodeBtn" class="primary store-scan-btn">Scan Barcode</button>
+                </div>
+              </div>
+
+              <div id="rows" class="store-card-list"></div>
+
+              <div id="empty" class="msg hidden">
+                Your store is empty. Type or scan a barcode above to get started.
+              </div>
+            </section>
+          </section>
+
+
+          <section id="stockTab" class="tab-content">
+            <section class="card">
+              <h2>Inventory</h2>
+              <p class="placeholder-text">Inventory management will be available here.</p>
+            </section>
+          </section>
+
+          <section id="receiveTab" class="tab-content">
+            <section class="card">
+              <h2>Receive Items</h2>
+              <p class="placeholder-text">Receiving items will be available here.</p>
+            </section>
+          </section>
+
+        </main>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ITEM EDIT MODAL -->
+  <div id="itemModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-modal-close></div>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="itemModalTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="itemModalTitle">Item</h2>
+          <div id="itemModalSubtitle" class="modal-subtitle"></div>
+        </div>
+        <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
+      </div>
+
+      <div class="modal-grid">
+        <label>Barcode<input id="modalBarcode" data-modal-field="b" autocomplete="off"></label>
+        <label>Price<input id="modalPrice" data-modal-field="p" type="number" step="any"></label>
+        <label class="modal-wide">Notes<input id="modalNotes" data-modal-field="n"></label>
+        <div class="modal-wide modal-expiry-editor">
+          <label for="modalExpiryPicker">Expiry Dates</label>
+          <div class="expiry-date-picker-row">
+            <input id="modalExpiryPicker" type="date" data-modal-field="x" aria-label="Expiry date">
+            <button type="button" id="modalExpiryDateBtn" class="secondary">Add date</button>
+          </div>
+          <div id="modalExpiryDates" class="expiry-date-list" aria-live="polite"></div>
+          <input id="modalExpiry" type="hidden">
+        </div>
+      </div>
+
+      <div id="expiredRemovalPanel" class="expired-removal hidden">
+        <div id="expiredQtyBlock">
+          <div class="expired-removal-info">
+            <span>Expired quantity</span>
+            <strong id="modalExpiredQty">0</strong>
+          </div>
+          <label id="expiryDateRemoveLabel" class="hidden">Expiry date<input id="modalExpiryRemoveDate" disabled></label>
+          <label>Quantity to remove<input id="modalRemoveQty" type="number" min="1" step="1" placeholder="Enter quantity"></label>
+          <button type="button" id="modalRemoveBtn" class="danger">Remove</button>
+        </div>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="modalDeleteBtn" class="danger hidden" title="Remove from My Store">× Remove</button>
+        <span class="modal-actions-spacer"></span>
+        <button type="button" data-modal-close>Cancel</button>
+        <button type="button" id="modalSaveBtn" class="primary">Save changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BACKGROUND SYNC QUEUE -->
+  <div id="syncQueueModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-sync-queue-close></div>
+    <div class="modal-card sync-queue-card" role="dialog" aria-modal="true" aria-labelledby="syncQueueTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="syncQueueTitle">Background sync</h2>
+          <div class="modal-subtitle">Changes are saved locally first and synchronized with your store sheet in the background.</div>
+        </div>
+        <button type="button" class="modal-close" data-sync-queue-close aria-label="Close">×</button>
+      </div>
+      <div id="syncQueueList" class="sync-queue-list"></div>
+      <div class="modal-actions">
+        <span class="modal-actions-spacer"></span>
+        <button type="button" data-sync-queue-close>Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- BARCODE CAMERA SCANNER MODAL -->
+  <div id="scannerModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-scanner-close></div>
+    <div class="modal-card scanner-card" role="dialog" aria-modal="true" aria-labelledby="scannerModalTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="scannerModalTitle">Scan Barcode</h2>
+          <div id="scannerStatus" class="modal-subtitle">Point your camera at a barcode</div>
+        </div>
+        <button type="button" class="modal-close" data-scanner-close aria-label="Close">×</button>
+      </div>
+      <div id="barcodeReader" class="barcode-reader"></div>
+      <div class="modal-actions">
+        <span class="modal-actions-spacer"></span>
+        <button type="button" data-scanner-close>Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+
+
+</body>
+</html>
