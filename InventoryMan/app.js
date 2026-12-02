@@ -13,13 +13,30 @@
     return document.getElementById(id);
   };
 
+  function emptyMaster() {
+    return { vendors: {}, categories: {}, returnability: {}, products: [] };
+  }
+
+  function normalizeMaster(m) {
+    if (!m || typeof m !== 'object') return emptyMaster();
+    if (Array.isArray(m)) {
+      return { vendors: {}, categories: {}, returnability: {}, products: m };
+    }
+    return {
+      vendors: m.vendors && typeof m.vendors === 'object' ? m.vendors : {},
+      categories: m.categories && typeof m.categories === 'object' ? m.categories : {},
+      returnability: m.returnability && typeof m.returnability === 'object' ? m.returnability : {},
+      products: Array.isArray(m.products) ? m.products : []
+    };
+  }
+
   // sb = barcode currently stored on the user's sheet.
   // sb === null means the row has not been saved to the sheet yet.
   var S = {
     token: null,
     user: null,
-    master: { vendors: {}, categories: {}, returnability: {}, products: [] },
-    rows: [],
+    master: emptyMaster(),
+    rows: []
   };
 
   function load(k, d) {
@@ -43,14 +60,7 @@
     try {
       var raw = localStorage.getItem(K.master);
       if (!raw) return null;
-
-      // Older versions stored the parsed object. Keep one-time compatibility
-      // with that format while new saves remain raw JSON text.
-      if (raw.charAt(0) === '{' || raw.charAt(0) === '[') {
-        return JSON.parse(raw);
-      }
-
-      return JSON.parse(raw);
+      return normalizeMaster(JSON.parse(raw));
     } catch (e) {
       return null;
     }
@@ -81,6 +91,7 @@
 
   function toast(msg, err) {
     var t = $('toast');
+    if (!t) return;
     t.textContent = msg;
     t.className = 'show' + (err ? ' err' : '');
 
@@ -156,6 +167,22 @@
     return r._localId;
   }
 
+  function normalizeRow(x) {
+    var barcode = x[0];
+    var row = {
+      b: barcode,
+      p: x[1],
+      n: x[2],
+      x: x[3] || '',
+      expiredQty: Number(x[4]) || 0,
+      sb: barcode,
+      _serverBarcode: barcode || null,
+      editing: false
+    };
+    ensureLocalRowId(row);
+    return row;
+  }
+
   function persistQueue() {
     if (S.user) save(syncQueueKey(), syncQueue);
   }
@@ -181,18 +208,22 @@
 
   function queueLabel(q) {
     if (q.type === 'upsert') {
-      var label = q.oldBarcode ? 'Edit barcode ' + q.oldBarcode : 'Add barcode ' + q.payload.barcode;
+      var targetBarcode = (q.payload && q.payload.barcode) || q.oldBarcode || 'item';
+      var label = q.oldBarcode ? 'Edit barcode ' + q.oldBarcode : 'Add barcode ' + targetBarcode;
       if (Number(q.combinedCount || 1) > 1) {
         label += ' (' + Number(q.combinedCount) + ' changes)';
       }
       return label;
     }
     if (q.type === 'expiryState') {
-      var expiryLabel = 'Update expiry ' + (q.oldBarcode || q.payload.barcode || 'item');
+      var expiryLabel = 'Update expiry ' + (q.oldBarcode || (q.payload && q.payload.barcode) || 'item');
       if (Number(q.combinedCount || 1) > 1) {
         expiryLabel += ' (' + Number(q.combinedCount) + ' changes)';
       }
       return expiryLabel;
+    }
+    if (q.type === 'delete') {
+      return 'Delete barcode ' + (q.oldBarcode || 'item');
     }
     return q.type;
   }
@@ -240,13 +271,6 @@
     updateBackgroundActivity();
   }
 
-  /*
-     If a failed edit has newer edits for the same local row waiting behind it,
-     the sheet does not need to receive the intermediate states. On retry we
-     collapse the failed edit + every later queued upsert for that row into one
-     final upsert. The first item's oldBarcode remains the server identity,
-     while the newest item's payload becomes the desired final state.
-  */
   function combineQueuedEditsForRetry(i) {
     var base = syncQueue[i];
     if (!base || (base.type !== 'upsert' && base.type !== 'expiryState') || base.status !== 'failed') return i;
@@ -262,10 +286,6 @@
       var later = syncQueue[j];
       if (!later || later.localId !== localId || later.type !== queueType) continue;
 
-      // The newest local state is authoritative. Both upsert and expiryState
-      // payloads contain the complete state relevant to their operation, so
-      // the latest payload replaces the older one rather than replaying every
-      // intermediate change.
       finalPayload = later.payload;
       lastAttempts += Number(later.attempts || 0);
       combinedCount += Number(later.combinedCount || 1);
@@ -293,8 +313,6 @@
   function retryQueueItem(i) {
     if (!syncQueue[i]) return;
 
-    // If this failure has newer edits waiting for the same row, collapse them
-    // before making the retry call. This produces one final sheet operation.
     i = combineQueuedEditsForRetry(i);
 
     if (!syncQueue[i]) return;
@@ -305,6 +323,14 @@
     updateBackgroundActivity();
     drainSyncQueue();
     openSyncQueue();
+  }
+
+  function markLaterRowItemsUsingServerBarcode(afterIndex, localId) {
+    syncQueue.forEach(function (later, laterIndex) {
+      if (laterIndex > afterIndex && later && later.localId === localId) {
+        later.useCurrentServerBarcode = true;
+      }
+    });
   }
 
   async function drainSyncQueue() {
@@ -349,9 +375,6 @@
               break;
             }
 
-            // The row was already removed locally when the user confirmed
-            // deletion. The successful background operation only needs to
-            // remove the queued server-side delete.
             syncQueue.splice(index, 1);
             persistQueue();
             updateBackgroundActivity();
@@ -364,11 +387,9 @@
           }
 
           if (q.type === 'upsert') {
-            // For later edits to the same local row, resolve the current server
-            // barcode from the preceding successful queue item. This preserves
-            // ordering even when the user edits the row several times offline.
-            var oldBarcode = q.oldBarcode;
-            if (q.useCurrentServerBarcode) oldBarcode = row._serverBarcode || null;
+            var oldBarcode = q.useCurrentServerBarcode
+              ? (row._serverBarcode || row.sb || null)
+              : q.oldBarcode;
 
             var res = await call('api_upsertItem', S.token, oldBarcode, q.payload);
 
@@ -379,24 +400,21 @@
 
             if (!res.ok) {
               q.status = 'failed';
-              q.message = res.error === 'DUP' ? 'That barcode already exists on your sheet.' : (res.message || 'Could not save changes.');
+              q.message = res.error === 'DUP'
+                ? 'That barcode already exists on your sheet.'
+                : (res.message || 'Could not save changes.');
               persistQueue();
               updateBackgroundActivity();
-              // Stop here. Later edits may depend on this one succeeding first.
               break;
             }
 
-            row._serverBarcode = res.barcode;
-            row.sb = res.barcode;
+            var confirmedBarcode = res.barcode != null ? res.barcode : q.payload.barcode;
+            row._serverBarcode = confirmedBarcode;
+            row.sb = confirmedBarcode;
+            if (confirmedBarcode) row.b = confirmedBarcode;
             if (res.expiryDates != null) row.x = res.expiryDates;
 
-            // Any later queued edit for this same local row should use the
-            // server barcode produced by this successful operation.
-            syncQueue.forEach(function (later, laterIndex) {
-              if (laterIndex > index && later.localId === q.localId && later.type === 'upsert') {
-                later.useCurrentServerBarcode = true;
-              }
-            });
+            markLaterRowItemsUsingServerBarcode(index, q.localId);
 
             syncQueue.splice(index, 1);
             persist();
@@ -406,8 +424,9 @@
           }
 
           if (q.type === 'expiryState') {
-            var expiryBarcode = q.oldBarcode;
-            if (q.useCurrentServerBarcode) expiryBarcode = row._serverBarcode || row.sb || null;
+            var expiryBarcode = q.useCurrentServerBarcode
+              ? (row._serverBarcode || row.sb || row.b || null)
+              : (q.oldBarcode || row._serverBarcode || row.sb || row.b || null);
 
             var expiryRes = await call(
               'api_syncExpiryState',
@@ -432,18 +451,13 @@
               break;
             }
 
+            var resolvedExpiryBarcode = expiryRes.barcode || expiryBarcode || row._serverBarcode || row.sb || null;
             row.x = expiryRes.expiryDates != null ? expiryRes.expiryDates : q.payload.expiryDates;
             row.expiredQty = Number(expiryRes.expiredQty) || 0;
-            row._serverBarcode = expiryBarcode || row._serverBarcode || row.sb || null;
-            row.sb = row._serverBarcode;
+            row._serverBarcode = resolvedExpiryBarcode;
+            row.sb = resolvedExpiryBarcode;
 
-            // Any later expiry operation for this row should target the barcode
-            // that the server just confirmed.
-            syncQueue.forEach(function (later, laterIndex) {
-              if (laterIndex > index && later.localId === q.localId && later.type === 'expiryState') {
-                later.useCurrentServerBarcode = true;
-              }
-            });
+            markLaterRowItemsUsingServerBarcode(index, q.localId);
 
             syncQueue.splice(index, 1);
             persist();
@@ -524,7 +538,6 @@
   -------------------------------- */
 
   function masterProducts() {
-    // Keep compatibility with an older cached array until Refresh DB is run.
     if (Array.isArray(S.master)) return S.master;
     return S.master && Array.isArray(S.master.products) ? S.master.products : [];
   }
@@ -534,12 +547,12 @@
 
     if (!code) return null;
 
-    return masterProducts().filter(function (m) {
+    return masterProducts().find(function (m) {
       return (
         String(m[0]).toLowerCase() === code ||
         String(m[1]).toLowerCase() === code
       );
-    })[0] || null;
+    }) || null;
   }
 
   function productInfo(b) {
@@ -569,20 +582,12 @@
   function categoryName(b) {
     var m = masterFind(b);
     if (!m || !S.master || Array.isArray(S.master)) return '';
-    return S.master.categories && S.master.categories[m[4]] || '';
+    return (S.master.categories && S.master.categories[m[4]]) || '';
   }
 
   function sku(b) {
     var m = masterFind(b);
     return m ? m[0] : '';
-  }
-
-  function vendorLabel(b) {
-    var v = vendorInfo(b);
-    if (!v) return '';
-    var number = v[0] == null ? '' : String(v[0]);
-    var name = v[1] == null ? '' : String(v[1]);
-    return number + (name ? ' — ' + name : '');
   }
 
   function vendorName(b) {
@@ -593,10 +598,8 @@
   function returnabilityName(b) {
     var v = vendorInfo(b);
     if (!v || v[2] == null || !S.master || Array.isArray(S.master)) return '';
-    return S.master.returnability && S.master.returnability[v[2]] || '';
+    return (S.master.returnability && S.master.returnability[v[2]]) || '';
   }
-
-
 
   /* ROW COUNTS */
   function persist() { save(K.rows, S.rows); }
@@ -608,9 +611,6 @@
   /* --------------------------------
      ITEM MODAL
   -------------------------------- */
-  // Keep the edit modal sized to the visible viewport on mobile.
-  // When the on-screen keyboard opens, visualViewport.height reflects the
-  // reduced visible area, preventing the modal from being hidden behind it.
   function updateModalViewportHeight() {
     if (!window.visualViewport) return;
     document.documentElement.style.setProperty(
@@ -631,6 +631,22 @@
     expiryDateLabel: null
   };
 
+  var modalExpiryEditIndex = -1;
+
+  function syncExpiryPickerLabel() {
+    var btn = $('modalExpiryPickerBtn');
+    if (!btn) return;
+    var labelSpan = btn.querySelector('span');
+    var text = modalExpiryEditIndex >= 0
+      ? 'Update date'
+      : (getModalExpiryDates().length ? 'Add date' : 'Pick Date');
+    if (labelSpan) {
+      labelSpan.textContent = text;
+    } else {
+      btn.textContent = text;
+    }
+  }
+
   function setModalValue(id, value) {
     var el = $(id);
     if (el) el.value = value == null ? '' : String(value);
@@ -648,17 +664,26 @@
     return m[3] + '-' + m[2] + '-' + m[1];
   }
 
+  function parseSingleExpiryTimestamp(label) {
+    var parsed = parseExpiryDates(label);
+    return parsed.length ? parsed[0].date.getTime() : 0;
+  }
+
   function getModalExpiryDates() {
-    return String($('modalExpiry').value || '').split(',').map(function (v) { return v.trim(); }).filter(Boolean);
+    var el = $('modalExpiry');
+    if (!el) return [];
+    return String(el.value || '')
+      .split(',')
+      .map(function (v) { return v.trim(); })
+      .filter(Boolean);
   }
 
   function setModalExpiryDates(dates) {
     var clean = dates.map(function (d) { return String(d || '').trim(); }).filter(Boolean);
-    $('modalExpiry').value = clean.join(', ');
+    setModalValue('modalExpiry', clean.join(', '));
+    syncExpiryPickerLabel();
     renderModalExpiryDates();
   }
-
-  var modalExpiryEditIndex = -1;
 
   function renderModalExpiryDates() {
     var list = $('modalExpiryDates');
@@ -673,34 +698,44 @@
     list.querySelectorAll('[data-expiry-edit]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var i = Number(this.dataset.expiryEdit);
-        var dates = getModalExpiryDates();
-        if (!dates[i]) return;
+        var currentDates = getModalExpiryDates();
+        if (!currentDates[i]) return;
         modalExpiryEditIndex = i;
-        $('modalExpiryPicker').value = expiryLabelToIso(dates[i]);
-        $('modalExpiryDateBtn').textContent = 'Update date';
-        $('modalExpiryPicker').focus();
+        setModalValue('modalExpiryPicker', expiryLabelToIso(currentDates[i]));
+        syncExpiryPickerLabel();
+        var picker = $('modalExpiryPicker');
+        if (picker) picker.focus();
       });
     });
 
     list.querySelectorAll('[data-expiry-delete]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var i = Number(this.dataset.expiryDelete);
-        var dates = getModalExpiryDates();
-        dates.splice(i, 1);
-        if (modalExpiryEditIndex === i) modalExpiryEditIndex = -1;
-        else if (modalExpiryEditIndex > i) modalExpiryEditIndex--;
-        $('modalExpiryDateBtn').textContent = modalExpiryEditIndex >= 0 ? 'Update date' : 'Add date';
-        setModalExpiryDates(dates);
+        var currentDates = getModalExpiryDates();
+        currentDates.splice(i, 1);
+        if (modalExpiryEditIndex === i) {
+          modalExpiryEditIndex = -1;
+          setModalValue('modalExpiryPicker', '');
+        } else if (modalExpiryEditIndex > i) {
+          modalExpiryEditIndex--;
+        }
+        setModalExpiryDates(currentDates);
       });
     });
   }
 
-  function addOrUpdateModalExpiryDate() {
-    var label = isoToExpiryLabel($('modalExpiryPicker').value);
+  function addOrUpdateModalExpiryDate(opts) {
+    var silentIfEmpty = !!(opts && opts.silentIfEmpty);
+    var picker = $('modalExpiryPicker');
+    var rawPicker = picker ? picker.value : '';
+    var label = isoToExpiryLabel(rawPicker);
+
     if (!label) {
+      if (silentIfEmpty) return true;
       toast('Select an expiry date first', true);
       return false;
     }
+
     var dates = getModalExpiryDates();
 
     if (modalExpiryEditIndex >= 0) {
@@ -710,24 +745,24 @@
       }
       dates[modalExpiryEditIndex] = label;
       modalExpiryEditIndex = -1;
-      $('modalExpiryDateBtn').textContent = 'Add date';
     } else {
       if (dates.indexOf(label) !== -1) {
         toast('That expiry date is already added', true);
         return false;
       }
       dates.push(label);
-      dates.sort(function (a, b) {
-        return parseExpiryDates(a)[0].date - parseExpiryDates(b)[0].date;
-      });
     }
 
-    $('modalExpiryPicker').value = '';
+    dates.sort(function (a, b) {
+      return parseSingleExpiryTimestamp(a) - parseSingleExpiryTimestamp(b);
+    });
+
+    setModalValue('modalExpiryPicker', '');
     setModalExpiryDates(dates);
     return true;
   }
 
-    function openItemModal(row, mode, expiryDateLabel, focusFieldId) {
+  function openItemModal(row, mode, expiryDateLabel, focusFieldId) {
     modalState.row = row;
     modalState.mode = mode || 'store';
     modalState.expiryDateLabel = expiryDateLabel || null;
@@ -753,7 +788,10 @@
       $('modalExpiry').closest('.modal-expiry-editor').classList.add('hidden');
       $('itemModal').classList.remove('hidden');
       $('itemModal').setAttribute('aria-hidden', 'false');
-      setTimeout(function () { $('modalRemoveQty').focus(); }, 0);
+      setTimeout(function () {
+        var qtyInput = $('modalRemoveQty');
+        if (qtyInput) qtyInput.focus();
+      }, 0);
       return;
     }
 
@@ -763,26 +801,28 @@
     $('modalExpiry').closest('.modal-expiry-editor').classList.remove('hidden');
     $('expiredRemovalPanel').classList.add('hidden');
     $('modalSaveBtn').classList.remove('hidden');
-    $('modalDeleteBtn').classList.toggle('hidden', row.sb === null);
+    $('modalDeleteBtn').disabled = false;
+    $('modalDeleteBtn').textContent = '× Remove';
+    $('modalDeleteBtn').classList.toggle('hidden', row.sb === null && !row._serverBarcode);
 
     setModalValue('modalBarcode', row.b || '');
     setModalValue('modalPrice', row.p || '');
     setModalValue('modalNotes', row.n || '');
     setModalValue('modalExpiry', row.x || '');
-    $('modalExpiryPicker').value = '';
-    $('modalExpiryDateBtn').textContent = 'Add date';
+    setModalValue('modalExpiryPicker', '');
+    syncExpiryPickerLabel();
     renderModalExpiryDates();
 
-    // Use the master database product name for the scanned barcode.
     $('itemModalTitle').textContent = info && info.details ? String(info.details) : 'Item not in DB';
     $('itemModalSubtitle').textContent = '';
     $('itemModal').classList.remove('hidden');
     $('itemModal').setAttribute('aria-hidden', 'false');
 
     var targetField = $(focusFieldId || 'modalBarcode') || $('modalBarcode');
-    setTimeout(function () { targetField.focus(); }, 0);
+    setTimeout(function () {
+      if (targetField) targetField.focus();
+    }, 0);
   }
-
 
   function closeItemModal() {
     $('itemModal').classList.add('hidden');
@@ -790,19 +830,13 @@
     modalState.row = null;
     modalState.mode = null;
     modalState.expiryDateLabel = null;
+    modalExpiryEditIndex = -1;
   }
 
   document.querySelectorAll('[data-modal-close]').forEach(function (el) {
     el.addEventListener('click', closeItemModal);
   });
 
-  /*
-   * EDIT UI KEYBOARD UX
-   * - Select text when an editable input receives focus.
-   * - Escape cancels the edit.
-   * - Enter moves to the next editable field.
-   * - Enter in the date field confirms the edit.
-   */
   document.addEventListener('focusin', function (e) {
     var el = e.target;
     if (!el.matches('input, textarea, select')) return;
@@ -831,10 +865,6 @@
     if (!active || !active.closest('#itemModal')) return;
     if (active.tagName === 'BUTTON') return;
 
-    /*
-     * The date input has its own keydown handler. It commits the date
-     * and saves before this document-level handler receives the event.
-     */
     if (active.type === 'date') {
       e.preventDefault();
       return;
@@ -877,39 +907,51 @@
     }
   });
 
-  $('modalExpiryDateBtn').addEventListener('click', addOrUpdateModalExpiryDate);
+  if ($('modalExpiryPicker')) {
+    $('modalExpiryPicker').addEventListener('change', function () {
+      if (!this.value) return;
+      addOrUpdateModalExpiryDate({ silentIfEmpty: true });
+    });
 
-  $('modalExpiryPicker').addEventListener('keydown', function (e) {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
+    $('modalExpiryPicker').addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
 
-    if (modalState.mode === 'store') {
-      /* Enter on date = add/update if a date is chosen, then always save. */
       if (this.value && !addOrUpdateModalExpiryDate()) return;
-      $('modalSaveBtn').click();
-      return;
-    }
+      if (modalState.mode === 'store') $('modalSaveBtn').click();
+    });
+  }
 
-    if (this.value) addOrUpdateModalExpiryDate();
-  });
+  if ($('modalExpiryPickerBtn')) {
+    $('modalExpiryPickerBtn').addEventListener('click', function () {
+      var picker = $('modalExpiryPicker');
+      if (picker && picker.value) {
+        addOrUpdateModalExpiryDate();
+      }
+    });
+  }
 
   $('modalDeleteBtn').onclick = function () {
     if (!modalState.row || modalState.mode !== 'store') return;
     removeStoreItem(modalState.row);
   };
 
+  function disableRemoveButton() {
+    var btn = $('modalDeleteBtn');
+    if (!btn) return;
+    btn.disabled = true;
+    btn.textContent = 'Removing…';
+  }
+
   function removeStoreItem(r) {
     var i = S.rows.indexOf(r);
     if (i < 0) return;
 
-    thisDisabledRemoveButton();
+    disableRemoveButton();
 
     ensureLocalRowId(r);
     var serverBarcode = r._serverBarcode || r.sb || null;
 
-    // Remove from the local UI immediately. If this row already exists on the
-    // server, queue the delete so it follows the same local-first/background
-    // sync model used by edits and expiry changes.
     S.rows.splice(i, 1);
     persist();
     closeItemModal();
@@ -928,52 +970,21 @@
     });
   }
 
-  function thisDisabledRemoveButton() {
-    var btn = $('modalDeleteBtn');
-    if (!btn) return;
-    btn.disabled = true;
-    btn.textContent = 'Removing…';
-  }
-
   $('modalSaveBtn').onclick = function () {
     saveModalItem(this);
   };
 
-  function rowSnapshot(r) {
-    return {
-      b: r.b,
-      p: r.p,
-      n: r.n,
-      x: r.x,
-      sb: r.sb,
-      expiredQty: r.expiredQty,
-      editing: r.editing,
-      _localId: r._localId,
-      _serverBarcode: r._serverBarcode || r.sb || null
-    };
-  }
-
-  function applyRowSnapshot(r, snap) {
-    if (!r || !snap) return;
-    r.b = snap.b;
-    r.p = snap.p;
-    r.n = snap.n;
-    r.x = snap.x;
-    r.sb = snap.sb;
-    r.expiredQty = snap.expiredQty;
-    r.editing = snap.editing;
-    r._localId = snap._localId || r._localId;
-    r._serverBarcode = snap._serverBarcode || snap.sb || null;
-  }
-
-  function saveModalItem(btn) {
+  function saveModalItem() {
     var r = modalState.row;
     if (!r) return;
 
-    var barcode = String($('modalBarcode').value || '').trim();
-    var expiry = String($('modalExpiry').value || '').trim();
-    var price = $('modalPrice').value;
-    var notes = $('modalNotes').value;
+    var picker = $('modalExpiryPicker');
+    if (picker && picker.value && !addOrUpdateModalExpiryDate()) return;
+
+    var barcode = String(($('modalBarcode') && $('modalBarcode').value) || '').trim();
+    var expiry = String(($('modalExpiry') && $('modalExpiry').value) || '').trim();
+    var price = $('modalPrice') ? $('modalPrice').value : '';
+    var notes = $('modalNotes') ? $('modalNotes').value : '';
 
     if (!barcode) return toast('Enter a barcode first', true);
     if (!validExpiryInput(expiry)) return toast('Use dd-mm-yyyy dates separated by commas', true);
@@ -981,8 +992,6 @@
     ensureLocalRowId(r);
     if (r._serverBarcode === undefined) r._serverBarcode = r.sb || null;
 
-    // Local state is authoritative for the UI. Persist it first, then queue
-    // the exact change for background synchronization with the user's sheet.
     r.b = barcode;
     r.p = price;
     r.n = notes;
@@ -991,18 +1000,19 @@
 
     if (S.rows.indexOf(r) === -1) S.rows.push(r);
 
-    // A newer local edit supersedes any failed older edit for the same row.
-    // Keeping both would allow a later retry to accidentally overwrite the
-    // user's newest local state.
     syncQueue = syncQueue.filter(function (item) {
       return !(item.localId === r._localId && item.status === 'failed');
+    });
+
+    var hasActiveRowItem = syncQueue.some(function (item) {
+      return item.localId === r._localId && item.status !== 'failed';
     });
 
     var q = {
       type: 'upsert',
       localId: r._localId,
       oldBarcode: r._serverBarcode || null,
-      useCurrentServerBarcode: false,
+      useCurrentServerBarcode: hasActiveRowItem,
       payload: {
         barcode: barcode,
         price: price,
@@ -1010,12 +1020,6 @@
         expiryDates: expiry
       }
     };
-
-    // If another edit for this same local row is already queued, this edit
-    // must wait for the previous server update to establish the new barcode.
-    if (syncQueue.some(function (item) { return item.localId === r._localId && item.status !== 'failed'; })) {
-      q.useCurrentServerBarcode = true;
-    }
 
     persist();
     enqueueSyncItem(q);
@@ -1027,11 +1031,11 @@
     removeFromExpiryModal(this);
   };
 
-  function removeFromExpiryModal(btn) {
+  function removeFromExpiryModal() {
     var r = modalState.row;
     if (!r) return;
 
-    var raw = String($('modalRemoveQty').value || '').trim();
+    var raw = String(($('modalRemoveQty') && $('modalRemoveQty').value) || '').trim();
     var qty = Number(raw);
     if (!raw || !isFinite(qty) || qty <= 0 || Math.floor(qty) !== qty) {
       return toast('Enter a whole quantity greater than zero', true);
@@ -1062,8 +1066,6 @@
       nextExpiredQty -= qty;
     }
 
-    // Local state is authoritative. Apply the expiry change immediately and
-    // persist it before creating the background sync operation.
     r.x = nextDates.join(', ');
     r.expiredQty = nextExpiredQty;
     persist();
@@ -1071,30 +1073,24 @@
     renderExpiry();
     render();
 
-    // Queue the complete desired expiry state, not the individual operation.
-    // This allows failed + later changes for the same row to collapse into one
-    // sheet call during retry.
+    syncQueue = syncQueue.filter(function (item) {
+      return !(item.localId === r._localId && item.type === 'expiryState' && item.status === 'failed');
+    });
+
+    var hasActiveRowItem = syncQueue.some(function (item) {
+      return item.localId === r._localId && item.status !== 'failed';
+    });
+
     var q = {
       type: 'expiryState',
       localId: r._localId,
-      oldBarcode: r._serverBarcode || r.sb || null,
-      useCurrentServerBarcode: false,
+      oldBarcode: r._serverBarcode || r.sb || r.b || null,
+      useCurrentServerBarcode: hasActiveRowItem,
       payload: {
         expiryDates: r.x || '',
         expiredQty: Number(r.expiredQty) || 0
       }
     };
-
-    if (syncQueue.some(function (item) {
-      return item.localId === r._localId && item.status !== 'failed';
-    })) {
-      q.useCurrentServerBarcode = true;
-    }
-
-    // A newer local expiry state supersedes an older failed expiry operation.
-    syncQueue = syncQueue.filter(function (item) {
-      return !(item.localId === r._localId && item.type === 'expiryState' && item.status === 'failed');
-    });
 
     enqueueSyncItem(q);
   }
@@ -1191,7 +1187,7 @@
     if (r) openItemModal(r, 'store');
   });
 
-    /* --------------------------------
+  /* --------------------------------
      MY STORE BARCODE INPUT & SCANNER
   -------------------------------- */
   function findStoreRowByBarcode(code) {
@@ -1203,7 +1199,7 @@
     }) || null;
   }
 
-    function handleStoreBarcodeLookup(rawCode) {
+  function handleStoreBarcodeLookup(rawCode) {
     var code = String(rawCode || '').trim();
     if (!code) return;
 
@@ -1223,11 +1219,11 @@
       n: '',
       x: '',
       sb: null,
+      _serverBarcode: null,
       expiredQty: 0,
       editing: false
     }, 'store', null, 'modalExpiryPicker');
   }
-
 
   $('storeBarcodeInput').addEventListener('keydown', function (e) {
     if (e.key !== 'Enter') return;
@@ -1384,8 +1380,6 @@
     });
   });
 
-  
-
   /* CONFIRM EDIT TO USER SHEET */
   function validExpiryInput(value) {
     var raw = String(value || '').trim();
@@ -1396,13 +1390,6 @@
       var d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
       return d.getFullYear() === Number(m[3]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[1]);
     });
-  }
-
-  /* REMOVE ENTRY */
-  function removeRow(i) {
-    var r = S.rows[i];
-    if (!r) return;
-    removeStoreItem(r);
   }
 
   /* --------------------------------
@@ -1453,21 +1440,16 @@
     }
 
     if (!m.ok) {
-      // Only report Offline when the browser is actually offline. A server-side
-      // failure (for example Drive permission/file access) is not an offline
-      // condition. Keep the saved database, but show the real failure.
       if (!navigator.onLine || m.error === 'NETWORK') {
         return toast('Offline – using the saved database', true);
       }
       return toast('Database update failed: ' + (m.message || m.error || 'Unknown server error') + ' – using the saved database', true);
     }
 
-    // The server returns the Drive file contents unchanged.
-    // Store the raw JSON in localStorage and parse it only in the browser.
     var masterRaw = typeof m.data === 'string' ? m.data : JSON.stringify(m.data);
 
     try {
-      S.master = JSON.parse(masterRaw);
+      S.master = normalizeMaster(JSON.parse(masterRaw));
     } catch (e) {
       return toast('Database file contains invalid JSON.', true);
     }
@@ -1501,18 +1483,7 @@
     if (res.error === 'AUTH') return forceLogout();
     if (!res.ok) return toast('Could not refresh store. Check your connection.', true);
 
-    // Replace all local My Store rows with the complete user-sheet contents.
-    S.rows = res.data.map(function (x) {
-      return {
-        b: x[0],
-        p: x[1],
-        n: x[2],
-        x: x[3] || '',
-        expiredQty: Number(x[4]) || 0,
-        sb: x[0],
-        editing: false
-      };
-    });
+    S.rows = Array.isArray(res.data) ? res.data.map(normalizeRow) : [];
 
     persist();
     render();
@@ -1631,7 +1602,6 @@
       });
     });
   }
-
 
   document.querySelectorAll('.subtab').forEach(function (button) {
     button.addEventListener('click', function () {
@@ -1758,8 +1728,6 @@
 
   /* --------------------------------
      LOGIN BRUTE-FORCE GUARD
-     Session-scoped only: nothing is written to Script Properties.
-     sessionStorage keeps the guard for this browser tab/session.
   -------------------------------- */
   var LOGIN_GUARD_KEY = 'inv_login_guard_v1';
 
@@ -1841,7 +1809,6 @@
     var g = readLoginGuard();
     g.attempts += 1;
 
-    // 1st failure = 5s, 2nd = 10s, 3rd = 20s, ...
     var seconds = 5 * Math.pow(2, g.attempts - 1);
     g.lockedUntil = Date.now() + (seconds * 1000);
     writeLoginGuard(g);
@@ -1849,7 +1816,6 @@
   }
 
   async function doLogin() {
-    // Enforce the session-scoped lock before making any login request.
     if (refreshLoginGuardUI()) return;
 
     var u = $('user').value.trim();
@@ -1869,7 +1835,6 @@
       if (r.error === 'BAD_LOGIN') {
         registerFailedLogin();
       } else {
-        // Network/server errors do not count as brute-force attempts.
         $('loginBtn').disabled = false;
         $('loginMsg').textContent =
           r.error === 'NETWORK'
@@ -1879,8 +1844,6 @@
       return;
     }
 
-    // A successful authentication clears the progressive lockout for this
-    // browser session.
     clearLoginGuard();
     refreshLoginGuardUI();
 
@@ -1890,9 +1853,9 @@
     S = {
       token: r.token,
       user: r.user,
-      master: { vendors: {}, categories: {}, returnability: {}, products: [] },
-      rows: [],
-      };
+      master: emptyMaster(),
+      rows: []
+    };
 
     save(K.token, S.token);
     save(K.user, S.user);
@@ -1904,14 +1867,11 @@
 
     switchTab('searchTab');
 
-    // Refresh the master database and load the user's sheet only when there
-    // are no locally queued changes that could be overwritten.
     $('syncBtn').click();
     if (!syncQueue.length) pullUser();
   }
 
   async function pullUser() {
-    // The local copy is authoritative while there are unsynced changes.
     if (syncQueue.length) return;
 
     var res = await call('api_getUser', S.token);
@@ -1924,18 +1884,7 @@
       return;
     }
 
-    S.rows = res.data.map(function (x) {
-      return {
-        b: x[0],
-        p: x[1],
-        n: x[2],
-        x: x[3] || '',
-        expiredQty: Number(x[4]) || 0,
-        sb: x[0],
-        _localId: 'row_' + String(x[0]),
-        _serverBarcode: x[0]
-      };
-    });
+    S.rows = Array.isArray(res.data) ? res.data.map(normalizeRow) : [];
 
     persist();
     render();
@@ -1957,9 +1906,9 @@
     S = {
       token: null,
       user: null,
-      master: { vendors: {}, categories: {}, returnability: {}, products: [] },
-      rows: [],
-      };
+      master: emptyMaster(),
+      rows: []
+    };
 
     $('userDropdown').classList.add('hidden');
     closeNavDropdown();
@@ -1997,20 +1946,25 @@
   S.user = load(K.user, '');
   loadSyncQueue();
 
-  // Master DB is persisted as raw JSON text in localStorage.
-  // Parse it in the browser only when restoring the application state.
-  var savedMaster = loadMasterRaw();
-  S.master = savedMaster || { vendors: {}, categories: {}, returnability: {}, products: [] };
+  S.master = loadMasterRaw() || emptyMaster();
 
-  S.rows = load(K.rows, []).map(function (r) { ensureLocalRowId(r); r.editing = false; delete r.backup; delete r._bgBase; delete r._bgVersion; delete r._bgConfirmed; delete r._bgPending; r._serverBarcode = r._serverBarcode === undefined ? (r.sb || null) : r._serverBarcode; return r; });
-  S.del = load(K.del, []);
+  S.rows = load(K.rows, []).map(function (r) {
+    ensureLocalRowId(r);
+    r.editing = false;
+    delete r.backup;
+    delete r._bgBase;
+    delete r._bgVersion;
+    delete r._bgConfirmed;
+    delete r._bgPending;
+    r._serverBarcode = r._serverBarcode === undefined ? (r.sb || null) : r._serverBarcode;
+    return r;
+  });
 
   show('app');
   render();
   updateBackgroundActivity();
   drainSyncQueue();
 
-  // Restore the previously selected tab.
   var savedTab = 'searchTab';
 
   try {
@@ -2032,15 +1986,12 @@
 
   switchTab(savedTab);
 
-  // Verify saved login token in the background.
   call('api_check', S.token).then(function (r) {
     if (r.error === 'AUTH') {
       return forceLogout();
     }
 
     if (r.ok) {
-
-      // Never overwrite local-first changes that are still waiting to sync.
       if (!syncQueue.length) pullUser();
 
       if (!masterProducts().length) {
