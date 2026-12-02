@@ -1001,6 +1001,15 @@
     background: #000;
   }
 
+  .barcode-video {
+    display: block;
+    width: 100%;
+    min-height: 240px;
+    max-height: 65vh;
+    object-fit: cover;
+    background: #000;
+  }
+
 /* Mobile layout safeguards (Chrome on Android/iOS included) */
 @media screen and (max-width: 600px) {
   html, body {

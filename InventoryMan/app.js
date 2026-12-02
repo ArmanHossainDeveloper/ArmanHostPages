@@ -1234,8 +1234,12 @@
     handleStoreBarcodeLookup(this.value);
   });
 
-  var barcodeScanner = null;
+  var barcodeStream = null;
+  var barcodeDetector = null;
+  var barcodeScanFrame = null;
   var scannerActive = false;
+  var barcodeScanBusy = false;
+  var barcodeVideo = null;
 
   async function stopBarcodeScanner() {
     var modal = $('scannerModal');
@@ -1244,25 +1248,72 @@
       modal.setAttribute('aria-hidden', 'true');
     }
 
-    if (barcodeScanner && scannerActive) {
-      try {
-        await barcodeScanner.stop();
-      } catch (_) {}
-      try {
-        await barcodeScanner.clear();
-      } catch (_) {}
+    scannerActive = false;
+    barcodeScanBusy = false;
+
+    if (barcodeScanFrame !== null) {
+      cancelAnimationFrame(barcodeScanFrame);
+      barcodeScanFrame = null;
     }
 
-    scannerActive = false;
+    if (barcodeVideo) {
+      try { barcodeVideo.pause(); } catch (_) {}
+      barcodeVideo.srcObject = null;
+      barcodeVideo.remove();
+      barcodeVideo = null;
+    }
+
+    if (barcodeStream) {
+      barcodeStream.getTracks().forEach(function (track) {
+        try { track.stop(); } catch (_) {}
+      });
+      barcodeStream = null;
+    }
+
+    barcodeDetector = null;
+  }
+
+  async function scanBarcodeFrame() {
+    if (!scannerActive || !barcodeVideo || !barcodeDetector) return;
+
+    if (!barcodeScanBusy && barcodeVideo.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+      barcodeScanBusy = true;
+      try {
+        var results = await barcodeDetector.detect(barcodeVideo);
+        if (scannerActive && results && results.length) {
+          var code = String(results[0].rawValue || '').trim();
+          if (code) {
+            await stopBarcodeScanner();
+            handleStoreBarcodeLookup(code);
+            return;
+          }
+        }
+      } catch (err) {
+        // A frame may be undecodable while the camera is moving; keep scanning.
+      } finally {
+        barcodeScanBusy = false;
+      }
+    }
+
+    if (scannerActive) {
+      barcodeScanFrame = requestAnimationFrame(scanBarcodeFrame);
+    }
   }
 
   async function startBarcodeScanner() {
     var modal = $('scannerModal');
     var statusEl = $('scannerStatus');
-    if (!modal) return;
+    var reader = $('barcodeReader');
+    if (!modal || !reader) return;
 
-    if (!window.Html5Qrcode) {
-      toast('Barcode scanner library could not load.', true);
+    if (!('BarcodeDetector' in window)) {
+      toast('BarcodeDetector is not supported by this browser.', true);
+      if (statusEl) statusEl.textContent = 'This browser does not support native barcode scanning.';
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('Camera access requires HTTPS and a supported browser.', true);
       return;
     }
 
@@ -1273,38 +1324,50 @@
     if (statusEl) statusEl.textContent = 'Starting camera…';
 
     try {
-      if (!barcodeScanner) {
-        barcodeScanner = new window.Html5Qrcode('barcodeReader');
+      var supported = await window.BarcodeDetector.getSupportedFormats();
+      var preferredFormats = [
+        'ean_13', 'ean_8', 'upc_a', 'upc_e',
+        'code_128', 'code_39', 'itf', 'codabar',
+        'qr_code', 'data_matrix'
+      ];
+      var formats = preferredFormats.filter(function (format) {
+        return supported.indexOf(format) !== -1;
+      });
+
+      if (!formats.length) {
+        throw new Error('This browser does not report any supported barcode formats.');
       }
 
-      await barcodeScanner.start(
-        { facingMode: 'environment' },
-        {
-          fps: 10,
-          qrbox: function (viewfinderWidth, viewfinderHeight) {
-            var w = Math.max(180, Math.floor(viewfinderWidth * 0.8));
-            var h = Math.max(90, Math.floor(Math.min(viewfinderHeight * 0.45, 180)));
-            return { width: w, height: h };
-          }
-        },
-        async function (decodedText) {
-          if (!scannerActive) return;
-          scannerActive = false;
-          var code = String(decodedText || '').trim();
-          await stopBarcodeScanner();
-          if (code) handleStoreBarcodeLookup(code);
-        },
-        function () {
-          // Ignore per-frame decode misses while scanning.
+      barcodeDetector = new window.BarcodeDetector({ formats: formats });
+      barcodeStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
         }
-      );
+      });
+
+      barcodeVideo = document.createElement('video');
+      barcodeVideo.className = 'barcode-video';
+      barcodeVideo.setAttribute('playsinline', '');
+      barcodeVideo.setAttribute('autoplay', '');
+      barcodeVideo.setAttribute('muted', '');
+      barcodeVideo.muted = true;
+      barcodeVideo.srcObject = barcodeStream;
+
+      reader.replaceChildren(barcodeVideo);
+      await barcodeVideo.play();
 
       scannerActive = true;
       if (statusEl) statusEl.textContent = 'Point your camera at a barcode';
+      barcodeScanFrame = requestAnimationFrame(scanBarcodeFrame);
     } catch (err) {
       await stopBarcodeScanner();
+      if (statusEl) statusEl.textContent = 'Camera unavailable. Check camera permission and try again.';
       toast(
-        'Could not open camera: ' + (err && err.message ? err.message : 'Permission denied or unavailable'),
+        'Could not start barcode scanner: ' +
+          (err && err.message ? err.message : 'Camera permission denied or unavailable'),
         true
       );
     }
