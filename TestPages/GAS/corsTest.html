@@ -12,66 +12,171 @@
 <button onclick="testGET()">Test GET</button>
 <button onclick="testPOST()">Test POST</button>
 
-<pre id="result">Ready...</pre>
-
-<script>
-const API_URL = "https://script.google.com/macros/s/AKfycbxBsabJujyNNOeD5egflPZpKteKqtjxVv91NrQnHdsFldVwTxSLInDWgpCmUyJHFp8a/exec";
-
-async function testOrigin() {
-  const response = await fetch(API_URL, {
-    method: "POST",
-    body: JSON.stringify({
-      action: "testOrigin",
-      origin: location.origin,
-      href: location.href
-    })
-  });
-
-  const result = await response.json();
-
-  alert(JSON.stringify(result, null, 2));
-}
-
-
-
-
-async function callAPI(method) {
-  const output = document.getElementById("result");
-  output.textContent = "Sending " + method + "...";
-
-  try {
-    const options = { method };
-
-    if (method === "POST") {
-      options.body = JSON.stringify({
-        name: "Android Chrome",
-        message: "Hello Google Apps Script!",
-        number: 123
-      });
+<pre id="resul
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Barcode Scanner Test</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      max-width: 600px;
+      margin: auto;
     }
 
-    const response = await fetch(API_URL, options);
-    const text = await response.text();
+    video {
+      width: 100%;
+      background: #222;
+      border-radius: 12px;
+      margin-top: 15px;
+    }
 
-    output.textContent =
-      "HTTP STATUS: " + response.status +
-      "\n\nRESPONSE:\n" + text;
+    button {
+      padding: 12px 18px;
+      margin: 5px 3px 5px 0;
+      font-size: 16px;
+    }
 
-  } catch (error) {
-    output.textContent =
-      "ERROR: " + error.name +
-      "\n" + error.message;
-  }
-}
+    #result {
+      padding: 15px;
+      background: #eee;
+      border-radius: 8px;
+      overflow-wrap: anywhere;
+      margin-top: 15px;
+    }
+  </style>
+</head>
+<body>
 
-function testGET() {
-  callAPI("GET");
-}
+  <h2>📷 Barcode Scanner</h2>
 
-function testPOST() {
-  testOrigin()
-}
-</script>
+  <p id="status">Ready to scan.</p>
+
+  <button onclick="startScanner()">Start Scanner</button>
+  <button onclick="stopScanner()">Stop Scanner</button>
+
+  <video id="video" autoplay playsinline muted></video>
+
+  <div id="result">
+    <strong>Scanned value:</strong>
+    <p id="barcode">Nothing scanned yet.</p>
+    <p id="format"></p>
+  </div>
+
+  <button onclick="copyResult()">Copy Result</button>
+
+  <script>
+    const video = document.getElementById("video");
+    const statusText = document.getElementById("status");
+    const barcodeText = document.getElementById("barcode");
+    const formatText = document.getElementById("format");
+
+    let stream = null;
+    let scanning = false;
+    let detector = null;
+    let lastValue = "";
+
+    async function startScanner() {
+      try {
+        if (!("BarcodeDetector" in window)) {
+          statusText.textContent =
+            "BarcodeDetector is not supported in this browser.";
+          return;
+        }
+
+        detector = new BarcodeDetector({
+          formats: [
+            "qr_code",
+            "ean_13",
+            "ean_8",
+            "code_128",
+            "code_39",
+            "upc_a",
+            "upc_e",
+            "itf",
+            "codabar"
+          ]
+        });
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" }
+          },
+          audio: false
+        });
+
+        video.srcObject = stream;
+        await video.play();
+
+        scanning = true;
+        statusText.textContent = "Camera active. Point at a barcode.";
+
+        scanFrame();
+
+      } catch (error) {
+        statusText.textContent =
+          "Scanner error: " + error.message;
+      }
+    }
+
+    async function scanFrame() {
+      if (!scanning) return;
+
+      try {
+        if (video.readyState >= 2) {
+          const barcodes = await detector.detect(video);
+
+          if (barcodes.length > 0) {
+            const code = barcodes[0];
+
+            if (code.rawValue !== lastValue) {
+              lastValue = code.rawValue;
+
+              barcodeText.textContent = code.rawValue;
+              formatText.textContent =
+                "Format: " + code.format;
+
+              statusText.textContent = "Barcode detected! ✅";
+            }
+          }
+        }
+      } catch (error) {
+        console.error(error);
+      }
+
+      if (scanning) {
+        requestAnimationFrame(scanFrame);
+      }
+    }
+
+    function stopScanner() {
+      scanning = false;
+
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+        stream = null;
+      }
+
+      video.srcObject = null;
+      statusText.textContent = "Scanner stopped.";
+    }
+
+    async function copyResult() {
+      const value = barcodeText.textContent;
+
+      if (!value || value === "Nothing scanned yet.") return;
+
+      try {
+        await navigator.clipboard.writeText(value);
+        statusText.textContent = "Copied to clipboard! ✅";
+      } catch (error) {
+        statusText.textContent = "Could not copy: " + error.message;
+      }
+    }
+  </script>
 
 </body>
 </html>
