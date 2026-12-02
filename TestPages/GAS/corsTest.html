@@ -17,6 +17,24 @@
 <script>
 const API_URL = "https://script.google.com/macros/s/AKfycbxBsabJujyNNOeD5egflPZpKteKqtjxVv91NrQnHdsFldVwTxSLInDWgpCmUyJHFp8a/exec";
 
+async function testOrigin() {
+  const response = await fetch(API_URL, {
+    method: "POST",
+    body: JSON.stringify({
+      action: "testOrigin",
+      origin: location.origin,
+      href: location.href
+    })
+  });
+
+  const result = await response.json();
+
+  alert(JSON.stringify(result, null, 2));
+}
+
+
+
+
 async function callAPI(method) {
   const output = document.getElementById("result");
   output.textContent = "Sending " + method + "...";
@@ -51,7 +69,7 @@ function testGET() {
 }
 
 function testPOST() {
-  callAPI("POST");
+  testOrigin()
 }
 </script>
 
