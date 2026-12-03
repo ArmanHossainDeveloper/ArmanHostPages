@@ -1007,7 +1007,7 @@
     var list = $('modalExpiryDates');
     if (!list) return;
     var dates = getModalExpiryDates();
-   list.innerHTML = dates.length ? dates.map(function (date, i) {
+    list.innerHTML = dates.length ? dates.map(function (date, i) {
       return '<div class="expiry-date-chip"><span>' + esc(date) + '</span>' +
         '<button type="button" class="expiry-date-delete" data-expiry-delete="' + i + '" aria-label="Remove ' + esc(date) + '">×</button></div>';
     }).join('') : '<span class="expiry-date-empty">No expiry dates added</span>';
@@ -1186,6 +1186,9 @@
       if (saveBtn && !saveBtn.disabled) saveBtn.click();
     }
   });
+
+  // Enter is handled once by the modal-level document keydown listener above.
+  // Do not attach duplicate per-field keyboard handlers here.
 
   if ($('modalPrice')) {
     $('modalPrice').addEventListener('blur', function () {
