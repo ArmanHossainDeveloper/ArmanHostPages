@@ -1131,8 +1131,7 @@
 
       var stateClass = r.editing ? ' edited' : '';
 
-      return '<article class="store-item-card' + stateClass + '" data-i="' + i + '">' +
-        '<button type="button" class="store-card-info" data-act="info" aria-label="Show or hide details">i</button>' +
+      return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '">' +
 
         '<div class="store-card-row store-card-row-1">' +
           esc(r.b || '') +
@@ -1176,20 +1175,6 @@
   }
 
   $('rows').addEventListener('click', function (e) {
-    var info = e.target.closest('[data-act="info"]');
-
-    if (info) {
-      e.stopPropagation();
-
-      var card = info.closest('.store-item-card');
-      if (!card) return;
-
-      var expanded = card.classList.toggle('expanded');
-      info.textContent = expanded ? '−' : 'i';
-      info.setAttribute('aria-label', expanded ? 'Hide details' : 'Show details');
-      return;
-    }
-
     var card = e.target.closest('.store-item-card');
     if (!card) return;
 
