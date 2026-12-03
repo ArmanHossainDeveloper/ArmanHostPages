@@ -468,14 +468,42 @@
   }
 
   .store-card-row-1 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
     color: var(--accent);
     font-weight: 700;
     font-size: 13px;
   }
 
-  .store-card-row-2 {
-    color: #17833b;
+  .store-card-barcode {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .store-card-price {
+    flex: 0 0 auto;
+    color: var(--fg);
     font-weight: 700;
+    font-size: 13px;
+    margin-left: auto;
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .store-card-row-2 {
+    color: var(--ok);
+    font-weight: 700;
+  }
+
+  .store-card-row-2,
+  .store-card-row-3,
+  .store-card-row-4,
+  .store-card-row-5,
+  .store-card-row-6 {
     font-size: 13px;
     margin-top: 2px;
   }
@@ -483,11 +511,8 @@
   .store-card-row-3,
   .store-card-row-4,
   .store-card-row-5,
-  .store-card-row-6,
-  .store-card-row-7 {
+  .store-card-row-6 {
     color: var(--fg);
-    font-size: 13px;
-    margin-top: 2px;
   }
 
   .store-card-info {
@@ -542,9 +567,15 @@
       padding: 8px 14px;
       background: var(--card);
       border-bottom: 1px solid var(--line);
-      position: sticky;
+      position: fixed;
       top: 0;
+      left: 0;
+      right: 0;
       z-index: 10;
+    }
+
+    .app-body {
+      padding-top: 52px;
     }
 
     .nav-menu-btn {
@@ -581,7 +612,7 @@
     }
 
     .store-item-card {
-      padding: 10px 43px 10px 12px;
+      padding: 10px 12px;
     }
 
     .store-card-info {
@@ -795,10 +826,43 @@
 
   .modal.hidden { display: none !important; }
 
+  html.modal-open,
+  body.modal-open {
+    overflow: hidden !important;
+    overscroll-behavior: none;
+  }
+
+  .modal {
+    overscroll-behavior: none;
+    touch-action: none;
+  }
+
   .modal-backdrop {
-    position: absolute;
+    position: fixed;
     inset: 0;
     background: rgba(0,0,0,.42);
+    touch-action: none;
+  }
+
+  #itemModal .modal-card {
+    position: fixed;
+    top: var(--modal-top, 50%);
+    left: var(--modal-left, 50%);
+    transform: var(--modal-transform, translate(-50%, -50%));
+    z-index: 101;
+    width: min(680px, calc(var(--visual-viewport-width, 100vw) - 36px));
+    max-width: 100%;
+    max-height: min(calc(var(--visual-viewport-height, 100dvh) - 36px), 760px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    background: var(--card);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 18px;
+    box-shadow: 0 16px 50px rgba(0,0,0,.22);
   }
 
   .modal-card {
@@ -820,42 +884,37 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 16px;
+    gap: 8px;
+    margin-bottom: 8px;
   }
 
-  .modal-head h2 { margin: 0; }
+  .modal-head h2 {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.25;
+  }
 
   .modal-subtitle {
-    margin-top: 3px;
-    font-size: 12px;
+    margin-top: 2px;
+    font-size: 11px;
     opacity: .65;
   }
 
   .modal-close {
     border: 0;
-    padding: 2px 8px;
-    font-size: 25px;
+    padding: 1px 6px;
+    font-size: 20px;
     line-height: 1;
     opacity: .65;
   }
 
   .modal-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    gap: 8px;
     min-width: 0;
-  }
-
-  .modal-grid label,
-  .expired-removal label {
-    display: grid;
-    grid-template-columns: 112px minmax(0, 1fr);
-    align-items: center;
-    column-gap: 12px;
-    font-size: 12px;
-    opacity: .82;
-    min-width: 0;
+    align-items: stretch;
   }
 
   .modal-grid input,
@@ -865,9 +924,60 @@
     margin: 0;
   }
 
+  .expired-removal input + input {
+    margin-top: 4px;
+  }
+
   .modal-grid .modal-wide {
     grid-column: 1 / -1;
     min-width: 0;
+  }
+
+  .modal-barcode-box {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 6px 8px 4px;
+    border: none;
+    border-radius: 8px;
+    background: #fff;
+    color: #111;
+    overflow: hidden;
+  }
+
+  #modalPrice {
+    grid-column: 2;
+    grid-row: 1;
+    height: 38px;
+    min-height: 38px;
+  }
+
+  #modalNotes {
+    grid-column: 2;
+    grid-row: 2;
+    height: 38px;
+    min-height: 38px;
+  }
+
+  .modal-barcode-svg {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: 46px;
+  }
+
+  .modal-barcode-text {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: #111;
+    word-break: break-all;
+    text-align: center;
   }
 
   .modal-grid input:disabled {
@@ -900,11 +1010,14 @@
     font-size: 18px;
   }
 
+  .expired-removal .danger {
+    margin-top: 8px;
+  }
+
   .expired-removal .danger,
   button.danger {
     color: var(--bad);
     border-color: var(--bad);
-    margin-top: 4px;
   }
 
   .expired-removal .danger:hover:not(:disabled) {
@@ -915,8 +1028,23 @@
   .modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
-    margin-top: 18px;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .modal-card button {
+    height: 38px;
+    min-height: 38px;
+    padding: 0 12px;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .modal-card .modal-close {
+    padding: 1px 6px;
+    font-size: 20px;
   }
 
   .modal-actions-spacer {
@@ -929,29 +1057,36 @@
       padding: 0;
     }
 
+    #itemModal .modal-card {
+      position: fixed;
+      top: calc(var(--modal-top, 0px) + 8px);
+      left: calc(var(--modal-left, 0px) + 8px);
+      right: auto;
+      transform: none;
+      width: calc(var(--visual-viewport-width, 100vw) - 16px);
+      max-width: calc(100vw - 16px);
+      max-height: min(calc(65dvh - 16px), calc(var(--visual-viewport-height, 65dvh) - 16px));
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+
     .modal-card {
       width: 100%;
       max-width: 100vw;
       max-height: 65vh;
       border-radius: 14px 14px 0 0;
-      padding: 15px;
+      padding: 10px 12px;
     }
 
     .modal-grid {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 12px;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 8px;
     }
 
     .modal-grid .modal-wide {
-      grid-column: auto;
+      grid-column: 1 / -1;
     }
 
-    .modal-grid label,
-    .expired-removal label,
-    .expiry-header-row {
-      grid-template-columns: 94px minmax(0, 1fr);
-      column-gap: 8px;
-    }
   }
 
   .modal-expiry-editor {
@@ -961,18 +1096,9 @@
   }
 
   .expiry-header-row {
-    display: grid;
-    grid-template-columns: 112px minmax(0, 1fr);
+    display: flex;
     align-items: center;
-    column-gap: 12px;
     min-width: 0;
-  }
-
-  .expiry-header-row > label {
-    display: block;
-    font-size: 12px;
-    opacity: .82;
-    white-space: nowrap;
   }
 
   .expiry-date-picker-row {
@@ -986,12 +1112,17 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    padding: 8px 14px;
-    border: 1px solid var(--line);
+    gap: 4px;
+    width: 100%;
+    height: 38px;
+    min-height: 38px;
+    padding: 0 12px;
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid var(--ok);
     border-radius: 8px;
-    background: var(--card);
-    color: var(--fg);
+    background: var(--ok);
+    color: #fff;
     font: inherit;
     cursor: pointer;
     overflow: hidden;
@@ -999,7 +1130,8 @@
 
   .expiry-picker-btn:hover,
   .expiry-picker-btn:focus-within {
-    border-color: var(--accent);
+    filter: brightness(0.95);
+    border-color: var(--ok);
   }
 
   .expiry-picker-btn input[type="date"] {
@@ -1061,6 +1193,8 @@
   .expiry-date-chip button {
     border: 0;
     background: transparent;
+    height: auto;
+    min-height: 0;
     padding: 1px 3px;
     margin: 0;
     font-size: 11px;

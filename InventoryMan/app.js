@@ -622,12 +622,40 @@
   /* --------------------------------
      ITEM MODAL
   -------------------------------- */
+  function syncModalLockState() {
+    var hasOpenModal = Boolean(document.querySelector('.modal:not(.hidden)'));
+    document.documentElement.classList.toggle('modal-open', hasOpenModal);
+    document.body.classList.toggle('modal-open', hasOpenModal);
+  }
+
   function updateModalViewportHeight() {
-    if (!window.visualViewport) return;
-    document.documentElement.style.setProperty(
-      '--visual-viewport-height',
-      window.visualViewport.height + 'px'
-    );
+    var vv = window.visualViewport;
+    var root = document.documentElement;
+    if (vv) {
+      root.style.setProperty('--visual-viewport-height', vv.height + 'px');
+      root.style.setProperty('--visual-viewport-width', vv.width + 'px');
+      if (window.innerWidth <= 600) {
+        root.style.setProperty('--modal-top', vv.offsetTop + 'px');
+        root.style.setProperty('--modal-left', vv.offsetLeft + 'px');
+        root.style.setProperty('--modal-transform', 'none');
+      } else {
+        root.style.setProperty('--modal-top', (vv.offsetTop + vv.height / 2) + 'px');
+        root.style.setProperty('--modal-left', (vv.offsetLeft + vv.width / 2) + 'px');
+        root.style.setProperty('--modal-transform', 'translate(-50%, -50%)');
+      }
+    } else {
+      root.style.setProperty('--visual-viewport-height', window.innerHeight + 'px');
+      root.style.setProperty('--visual-viewport-width', window.innerWidth + 'px');
+      if (window.innerWidth <= 600) {
+        root.style.setProperty('--modal-top', '0px');
+        root.style.setProperty('--modal-left', '0px');
+        root.style.setProperty('--modal-transform', 'none');
+      } else {
+        root.style.setProperty('--modal-top', '50%');
+        root.style.setProperty('--modal-left', '50%');
+        root.style.setProperty('--modal-transform', 'translate(-50%, -50%)');
+      }
+    }
   }
 
   updateModalViewportHeight();
@@ -643,6 +671,184 @@
   };
 
   var modalExpiryEditIndex = -1;
+  var customPickerState = {
+    step: 'day', // 'day' | 'month' | 'year'
+    day: '',
+    month: '',
+    year: ''
+  };
+
+  function ensureCustomDatePickerUi() {
+    var nativePicker = $('modalExpiryPicker');
+    if (nativePicker) {
+      nativePicker.classList.add('hidden');
+      nativePicker.setAttribute('aria-hidden', 'true');
+    }
+
+    if ($('customDatePickerModal')) return;
+
+    var style = document.createElement('style');
+    style.id = 'customDatePickerStyles';
+    style.textContent = [
+      '#customDatePickerModal.hidden { display: none; }',
+      '#customDatePickerModal { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 16px; }',
+      '.cdp-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); }',
+      '.cdp-dialog { position: relative; z-index: 1; width: 100%; max-width: 380px; background: #fff; color: #111; border-radius: 12px; padding: 16px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28); }',
+      '.cdp-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }',
+      '.cdp-title { font-size: 16px; font-weight: 700; margin: 0; }',
+      '.cdp-close { background: transparent; border: none; font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; color: #444; }',
+      '.cdp-preview { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; font-size: 13px; color: #444; }',
+      '.cdp-part { padding: 3px 8px; border-radius: 6px; background: #f1f3f5; font-weight: 600; }',
+      '.cdp-part.active { background: #1a73e8; color: #fff; }',
+      '.cdp-grid { display: grid; gap: 8px; }',
+      '.cdp-grid.days { grid-template-columns: repeat(6, 1fr); }',
+      '.cdp-grid.months { grid-template-columns: repeat(4, 1fr); }',
+      '.cdp-grid.years { grid-template-columns: repeat(2, 1fr); }',
+      '.cdp-num-btn { padding: 10px 6px; border: 1px solid #d0d7de; border-radius: 8px; background: #fff; color: #111; font-size: 14px; font-weight: 600; cursor: pointer; }',
+      '.cdp-num-btn:hover, .cdp-num-btn:focus-visible { background: #e8f0fe; border-color: #1a73e8; outline: none; }',
+      '.cdp-footer { display: flex; justify-content: flex-end; margin-top: 12px; gap: 8px; }'
+    ].join('\n');
+    document.head.appendChild(style);
+
+    var modal = document.createElement('div');
+    modal.id = 'customDatePickerModal';
+    modal.className = 'hidden';
+    modal.setAttribute('aria-hidden', 'true');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.innerHTML = [
+      '<div class="cdp-backdrop" data-cdp-close="1"></div>',
+      '<div class="cdp-dialog">',
+        '<div class="cdp-header">',
+          '<h3 id="cdpTitle" class="cdp-title">Select Day (0–31)</h3>',
+          '<button type="button" class="cdp-close" data-cdp-close="1" aria-label="Close date picker">×</button>',
+        '</div>',
+        '<div id="cdpPreview" class="cdp-preview"></div>',
+        '<div id="cdpGrid" class="cdp-grid"></div>',
+        '<div class="cdp-footer">',
+          '<button type="button" data-cdp-close="1">Cancel</button>',
+        '</div>',
+      '</div>'
+    ].join('');
+
+    document.body.appendChild(modal);
+
+    modal.addEventListener('click', function (e) {
+      if (e.target && e.target.getAttribute('data-cdp-close')) {
+        closeCustomDatePicker();
+      }
+      var btn = e.target && e.target.closest ? e.target.closest('[data-cdp-value]') : null;
+      if (!btn) return;
+      handleCustomPickerValue(btn.getAttribute('data-cdp-value'));
+    });
+
+    document.addEventListener('keydown', function (e) {
+      var m = $('customDatePickerModal');
+      if (!m || m.classList.contains('hidden')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCustomDatePicker();
+      }
+    });
+  }
+
+  function renderCustomDatePickerStep() {
+    ensureCustomDatePickerUi();
+    var titleEl = $('cdpTitle');
+    var previewEl = $('cdpPreview');
+    var gridEl = $('cdpGrid');
+    if (!titleEl || !previewEl || !gridEl) return;
+
+    var dLabel = customPickerState.day || 'DD';
+    var mLabel = customPickerState.month || 'MM';
+    var yLabel = customPickerState.year || 'YYYY';
+
+    previewEl.innerHTML =
+      '<span class="cdp-part' + (customPickerState.step === 'day' ? ' active' : '') + '">Day: ' + esc(dLabel) + '</span>' +
+      '<span>-</span>' +
+      '<span class="cdp-part' + (customPickerState.step === 'month' ? ' active' : '') + '">Month: ' + esc(mLabel) + '</span>' +
+      '<span>-</span>' +
+      '<span class="cdp-part' + (customPickerState.step === 'year' ? ' active' : '') + '">Year: ' + esc(yLabel) + '</span>';
+
+    if (customPickerState.step === 'day') {
+      titleEl.textContent = 'Select Day (0–31)';
+      gridEl.className = 'cdp-grid days';
+      var dayBtns = [];
+      for (var d = 0; d <= 31; d++) {
+        var paddedDay = String(d).padStart(2, '0');
+        dayBtns.push('<button type="button" class="cdp-num-btn" data-cdp-value="' + paddedDay + '">' + d + '</button>');
+      }
+      gridEl.innerHTML = dayBtns.join('');
+      return;
+    }
+
+    if (customPickerState.step === 'month') {
+      titleEl.textContent = 'Select Month (1–12)';
+      gridEl.className = 'cdp-grid months';
+      var monthBtns = [];
+      for (var m = 1; m <= 12; m++) {
+        var paddedMonth = String(m).padStart(2, '0');
+        monthBtns.push('<button type="button" class="cdp-num-btn" data-cdp-value="' + paddedMonth + '">' + m + '</button>');
+      }
+      gridEl.innerHTML = monthBtns.join('');
+      return;
+    }
+
+    var currentYear = new Date().getFullYear();
+    titleEl.textContent = 'Select Year';
+    gridEl.className = 'cdp-grid years';
+    var yearBtns = [];
+    for (var offset = -4; offset <= 5; offset++) {
+      var yr = currentYear + offset;
+      yearBtns.push('<button type="button" class="cdp-num-btn" data-cdp-value="' + yr + '">' + yr + '</button>');
+    }
+    gridEl.innerHTML = yearBtns.join('');
+  }
+
+  function openCustomDatePicker() {
+    ensureCustomDatePickerUi();
+    customPickerState.step = 'day';
+    customPickerState.day = '';
+    customPickerState.month = '';
+    customPickerState.year = '';
+    renderCustomDatePickerStep();
+
+    var modal = $('customDatePickerModal');
+    if (modal) {
+      modal.classList.remove('hidden');
+      modal.setAttribute('aria-hidden', 'false');
+    }
+  }
+
+  function closeCustomDatePicker() {
+    var modal = $('customDatePickerModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+
+  function handleCustomPickerValue(val) {
+    if (customPickerState.step === 'day') {
+      customPickerState.day = String(val);
+      customPickerState.step = 'month';
+      renderCustomDatePickerStep();
+      return;
+    }
+
+    if (customPickerState.step === 'month') {
+      customPickerState.month = String(val);
+      customPickerState.step = 'year';
+      renderCustomDatePickerStep();
+      return;
+    }
+
+    customPickerState.year = String(val);
+    var finalLabel = customPickerState.day + '-' + customPickerState.month + '-' + customPickerState.year;
+    closeCustomDatePicker();
+    addOrUpdateModalExpiryDate({ label: finalLabel });
+  }
+
+  ensureCustomDatePickerUi();
 
   function syncExpiryPickerLabel() {
     var btn = $('modalExpiryPickerBtn');
@@ -658,21 +864,122 @@
     }
   }
 
+  function formatPriceValue(val) {
+    var raw = String(val == null ? '' : val).trim();
+    if (!raw) return '';
+    var num = Number(raw);
+    if (!isFinite(num)) return raw;
+    return num.toFixed(2);
+  }
+
+  /* --------------------------------
+     CODE 128 BARCODE SVG RENDERER
+  -------------------------------- */
+  var CODE128_PATTERNS = [
+    '212222','222122','222221','121223','121322','131222','122213','122312','132212','221213',
+    '221312','231212','112232','122132','122231','113222','123122','123221','223211','221132',
+    '221231','213212','223112','312131','311222','321122','321221','312212','322112','322211',
+    '212123','212321','232121','111323','131123','131321','112313','132113','132311','211313',
+    '231113','231311','112133','112331','132131','113123','113321','133121','313121','211331',
+    '231131','213113','213311','213131','311123','311321','331121','312113','312311','332111',
+    '314111','221411','431111','111224','111422','121124','121421','141122','141221','112214',
+    '112412','122114','122411','142112','142211','241211','221114','413111','241112','134111',
+    '111242','121142','121241','114212','124112','124211','411212','421112','421211','212141',
+    '214121','412121','111143','111341','131141','114113','114311','411113','411311','113141',
+    '114131','311141','411131','211412','211214','211232','2331112'
+  ];
+
+  function encodeCode128(text) {
+    var str = String(text == null ? '' : text);
+    // Filter to printable ASCII (32..126) for Code 128B
+    var clean = '';
+    for (var i = 0; i < str.length; i++) {
+      var code = str.charCodeAt(i);
+      if (code >= 32 && code <= 126) clean += str.charAt(i);
+    }
+    if (!clean) return null;
+
+    var codes = [];
+    // Use Code C if even-length all digits (or optimize numeric runs), otherwise Code B
+    var isAllDigits = /^\d+$/.test(clean);
+    if (isAllDigits && clean.length >= 4 && clean.length % 2 === 0) {
+      codes.push(105); // Start C
+      for (var j = 0; j < clean.length; j += 2) {
+        codes.push(parseInt(clean.slice(j, j + 2), 10));
+      }
+    } else {
+      codes.push(104); // Start B
+      var idx = 0;
+      while (idx < clean.length) {
+        var remDigits = clean.slice(idx).match(/^\d+/);
+        var digitLen = remDigits ? remDigits[0].length : 0;
+        if (digitLen >= 4) {
+          if (digitLen % 2 === 1) {
+            codes.push(clean.charCodeAt(idx) - 32);
+            idx += 1;
+            digitLen -= 1;
+          }
+          codes.push(99); // Code C
+          for (var k = 0; k < digitLen; k += 2) {
+            codes.push(parseInt(clean.slice(idx + k, idx + k + 2), 10));
+          }
+          idx += digitLen;
+          if (idx < clean.length) {
+            codes.push(100); // Code B
+          }
+        } else {
+          codes.push(clean.charCodeAt(idx) - 32);
+          idx += 1;
+        }
+      }
+    }
+
+    var checksum = codes[0];
+    for (var c = 1; c < codes.length; c++) {
+      checksum += codes[c] * c;
+    }
+    codes.push(checksum % 103);
+    codes.push(106); // Stop
+
+    return codes.map(function (v) { return CODE128_PATTERNS[v]; }).join('');
+  }
+
+  function renderModalBarcode(value) {
+    var wrap = $('modalBarcodeWrap');
+    var svg = $('modalBarcodeSvg');
+    var label = $('modalBarcodeText');
+    if (!wrap || !svg || !label) return;
+
+    var text = String(value == null ? '' : value).trim();
+    label.textContent = text;
+    var pattern = encodeCode128(text);
+    if (!pattern) {
+      svg.innerHTML = '';
+      svg.setAttribute('viewBox', '0 0 100 46');
+      return;
+    }
+
+    var quiet = 10;
+    var height = 46;
+    var x = quiet;
+    var rects = [];
+    for (var i = 0; i < pattern.length; i++) {
+      var w = Number(pattern.charAt(i));
+      if (i % 2 === 0) {
+        rects.push('<rect x="' + x + '" y="0" width="' + w + '" height="' + height + '" fill="#111"/>');
+      }
+      x += w;
+    }
+    var totalWidth = x + quiet;
+    svg.setAttribute('viewBox', '0 0 ' + totalWidth + ' ' + height);
+    svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    svg.setAttribute('aria-label', 'Barcode ' + text);
+    svg.innerHTML = rects.join('');
+  }
+
   function setModalValue(id, value) {
     var el = $(id);
     if (el) el.value = value == null ? '' : String(value);
-  }
-
-  function expiryLabelToIso(label) {
-    var m = String(label || '').trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
-    if (!m) return '';
-    return m[3] + '-' + m[2] + '-' + m[1];
-  }
-
-  function isoToExpiryLabel(value) {
-    var m = String(value || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!m) return '';
-    return m[3] + '-' + m[2] + '-' + m[1];
   }
 
   function parseSingleExpiryTimestamp(label) {
@@ -700,24 +1007,10 @@
     var list = $('modalExpiryDates');
     if (!list) return;
     var dates = getModalExpiryDates();
-    list.innerHTML = dates.length ? dates.map(function (date, i) {
+   list.innerHTML = dates.length ? dates.map(function (date, i) {
       return '<div class="expiry-date-chip"><span>' + esc(date) + '</span>' +
-        '<button type="button" class="expiry-date-edit" data-expiry-edit="' + i + '">Edit</button>' +
         '<button type="button" class="expiry-date-delete" data-expiry-delete="' + i + '" aria-label="Remove ' + esc(date) + '">×</button></div>';
     }).join('') : '<span class="expiry-date-empty">No expiry dates added</span>';
-
-    list.querySelectorAll('[data-expiry-edit]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var i = Number(this.dataset.expiryEdit);
-        var currentDates = getModalExpiryDates();
-        if (!currentDates[i]) return;
-        modalExpiryEditIndex = i;
-        setModalValue('modalExpiryPicker', expiryLabelToIso(currentDates[i]));
-        syncExpiryPickerLabel();
-        var picker = $('modalExpiryPicker');
-        if (picker) picker.focus();
-      });
-    });
 
     list.querySelectorAll('[data-expiry-delete]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -736,10 +1029,8 @@
   }
 
   function addOrUpdateModalExpiryDate(opts) {
+    var label = opts && opts.label ? String(opts.label).trim() : '';
     var silentIfEmpty = !!(opts && opts.silentIfEmpty);
-    var picker = $('modalExpiryPicker');
-    var rawPicker = picker ? picker.value : '';
-    var label = isoToExpiryLabel(rawPicker);
 
     if (!label) {
       if (silentIfEmpty) return true;
@@ -790,15 +1081,16 @@
       $('modalRemoveBtn').disabled = false;
       $('expiredRemovalPanel').classList.remove('hidden');
       $('expiredQtyBlock').classList.remove('hidden');
-      $('expiryDateRemoveLabel').classList.toggle('hidden', !expiryDateLabel);
+      $('modalExpiryRemoveDate').classList.toggle('hidden', !expiryDateLabel);
       $('modalSaveBtn').classList.add('hidden');
       $('modalDeleteBtn').classList.add('hidden');
-      $('modalBarcode').closest('label').classList.add('hidden');
-      $('modalPrice').closest('label').classList.add('hidden');
-      $('modalNotes').closest('label').classList.add('hidden');
+      if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.add('hidden');
+      $('modalPrice').closest('.modal-price-notes-row').classList.add('hidden');
       $('modalExpiry').closest('.modal-expiry-editor').classList.add('hidden');
       $('itemModal').classList.remove('hidden');
       $('itemModal').setAttribute('aria-hidden', 'false');
+      updateModalViewportHeight();
+      syncModalLockState();
       setTimeout(function () {
         var qtyInput = $('modalRemoveQty');
         if (qtyInput) qtyInput.focus();
@@ -806,18 +1098,18 @@
       return;
     }
 
-    $('modalBarcode').closest('label').classList.remove('hidden');
-    $('modalPrice').closest('label').classList.remove('hidden');
-    $('modalNotes').closest('label').classList.remove('hidden');
+    if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.remove('hidden');
+    if ($('modalPrice')) $('modalPrice').classList.remove('hidden');
+    if ($('modalNotes')) $('modalNotes').classList.remove('hidden');
     $('modalExpiry').closest('.modal-expiry-editor').classList.remove('hidden');
     $('expiredRemovalPanel').classList.add('hidden');
     $('modalSaveBtn').classList.remove('hidden');
     $('modalDeleteBtn').disabled = false;
-    $('modalDeleteBtn').textContent = '× Remove';
+    $('modalDeleteBtn').textContent = 'Remove';
     $('modalDeleteBtn').classList.toggle('hidden', row.sb === null && !row._serverBarcode);
 
-    setModalValue('modalBarcode', row.b || '');
-    setModalValue('modalPrice', row.p || '');
+    renderModalBarcode(row.b || '');
+    setModalValue('modalPrice', formatPriceValue(row.p));
     setModalValue('modalNotes', row.n || '');
     setModalValue('modalExpiry', row.x || '');
     setModalValue('modalExpiryPicker', '');
@@ -828,8 +1120,10 @@
     $('itemModalSubtitle').textContent = '';
     $('itemModal').classList.remove('hidden');
     $('itemModal').setAttribute('aria-hidden', 'false');
+      updateModalViewportHeight();
+      syncModalLockState();
 
-    var targetField = $(focusFieldId || 'modalBarcode') || $('modalBarcode');
+    var targetField = $(focusFieldId || 'modalPrice') || $('modalPrice');
     setTimeout(function () {
       if (targetField) targetField.focus();
     }, 0);
@@ -838,6 +1132,7 @@
   function closeItemModal() {
     $('itemModal').classList.add('hidden');
     $('itemModal').setAttribute('aria-hidden', 'true');
+    syncModalLockState();
     modalState.row = null;
     modalState.mode = null;
     modalState.expiryDateLabel = null;
@@ -881,64 +1176,27 @@
       return;
     }
 
-    var fields;
-    if (modalState.mode === 'expiry') {
-      fields = [$('modalRemoveQty')].filter(function (el) {
-        return el && !el.disabled && !el.closest('.hidden');
-      });
-    } else {
-      fields = Array.prototype.slice.call(
-        document.querySelectorAll('#itemModal [data-modal-field]')
-      ).filter(function (el) {
-        return !el.disabled && !el.closest('.hidden') && el.type !== 'hidden';
-      });
-    }
-
-    var index = fields.indexOf(active);
-    if (index === -1) return;
-
     e.preventDefault();
 
-    if (index === fields.length - 1) {
-      if (modalState.mode === 'expiry') {
-        $('modalRemoveBtn').click();
-      } else {
-        $('modalSaveBtn').click();
-      }
-      return;
-    }
-
-    var next = fields[index + 1];
-    next.focus();
-
-    if (typeof next.select === 'function' && next.type !== 'date') {
-      setTimeout(function () {
-        try { next.select(); } catch (_) {}
-      }, 0);
+    if (modalState.mode === 'expiry') {
+      var removeBtn = $('modalRemoveBtn');
+      if (removeBtn && !removeBtn.disabled) removeBtn.click();
+    } else {
+      var saveBtn = $('modalSaveBtn');
+      if (saveBtn && !saveBtn.disabled) saveBtn.click();
     }
   });
 
-  if ($('modalExpiryPicker')) {
-    $('modalExpiryPicker').addEventListener('change', function () {
-      if (!this.value) return;
-      addOrUpdateModalExpiryDate({ silentIfEmpty: true });
-    });
-
-    $('modalExpiryPicker').addEventListener('keydown', function (e) {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-
-      if (this.value && !addOrUpdateModalExpiryDate()) return;
-      if (modalState.mode === 'store') $('modalSaveBtn').click();
+  if ($('modalPrice')) {
+    $('modalPrice').addEventListener('blur', function () {
+      var formatted = formatPriceValue(this.value);
+      if (formatted !== this.value) this.value = formatted;
     });
   }
 
   if ($('modalExpiryPickerBtn')) {
     $('modalExpiryPickerBtn').addEventListener('click', function () {
-      var picker = $('modalExpiryPicker');
-      if (picker && picker.value) {
-        addOrUpdateModalExpiryDate();
-      }
+      openCustomDatePicker();
     });
   }
 
@@ -989,12 +1247,17 @@
     var r = modalState.row;
     if (!r) return;
 
-    var picker = $('modalExpiryPicker');
-    if (picker && picker.value && !addOrUpdateModalExpiryDate()) return;
+    if (customPickerState.day && customPickerState.month && customPickerState.year) {
+      var pendingCustom = customPickerState.day + '-' + customPickerState.month + '-' + customPickerState.year;
+      customPickerState.day = '';
+      customPickerState.month = '';
+      customPickerState.year = '';
+      addOrUpdateModalExpiryDate({ label: pendingCustom, silentIfEmpty: true });
+    }
 
-    var barcode = String(($('modalBarcode') && $('modalBarcode').value) || '').trim();
+    var barcode = String((r && r.b) || '').trim();
     var expiry = String(($('modalExpiry') && $('modalExpiry').value) || '').trim();
-    var price = $('modalPrice') ? $('modalPrice').value : '';
+    var price = $('modalPrice') ? formatPriceValue($('modalPrice').value) : '';
     var notes = $('modalNotes') ? $('modalNotes').value : '';
 
     if (!barcode) return toast('Enter a barcode first', true);
@@ -1130,34 +1393,32 @@
       var notesText = r.n == null ? '' : String(r.n);
 
       var stateClass = r.editing ? ' edited' : '';
+      var priceText = r.p == null ? '' : formatPriceValue(r.p);
 
       return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '">' +
 
         '<div class="store-card-row store-card-row-1">' +
-          esc(r.b || '') +
+          '<span class="store-card-barcode">' + esc(r.b || '') + '</span>' +
+          (priceText ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') +
         '</div>' +
 
         '<div class="store-card-row store-card-row-2">' +
-          esc(r.p == null ? '' : r.p) +
-        '</div>' +
-
-        '<div class="store-card-row store-card-row-3">' +
           esc(joinWithDash(sku(r.b), details(r.b))) +
         '</div>' +
 
-        '<div class="store-card-row store-card-row-4">' +
+        '<div class="store-card-row store-card-row-3">' +
           esc(joinWithDash(vendorCode, vendorNameText)) +
         '</div>' +
 
-        '<div class="store-card-row store-card-row-5">' +
+        '<div class="store-card-row store-card-row-4">' +
           esc(joinWithDash(categoryDetails, returnabilityDetails)) +
         '</div>' +
 
-        '<div class="store-card-row store-card-row-6">' +
+        '<div class="store-card-row store-card-row-5">' +
           esc(expiryText) +
         '</div>' +
 
-        '<div class="store-card-row store-card-row-7">' +
+        '<div class="store-card-row store-card-row-6">' +
           esc(notesText) +
         '</div>' +
       '</article>';
@@ -1380,8 +1641,9 @@
     return raw.split(',').every(function (part) {
       var m = part.trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
       if (!m) return false;
-      var d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
-      return d.getFullYear() === Number(m[3]) && d.getMonth() === Number(m[2]) - 1 && d.getDate() === Number(m[1]);
+      var day = Number(m[1]);
+      var month = Number(m[2]);
+      return day >= 0 && day <= 31 && month >= 1 && month <= 12;
     });
   }
 
@@ -1527,8 +1789,13 @@
     return String(value || '').split(',').map(function (part) {
       var m = part.trim().match(/^(\d{2})-(\d{2})-(\d{4})$/);
       if (!m) return null;
-      var d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]));
-      if (d.getFullYear() !== Number(m[3]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[1])) return null;
+      var day = Number(m[1]);
+      var month = Number(m[2]);
+      var year = Number(m[3]);
+      if (day < 0 || day > 31 || month < 1 || month > 12) return null;
+      var safeDay = day === 0 ? 1 : day;
+      var d = new Date(year, month - 1, safeDay);
+      if (isNaN(d.getTime())) return null;
       d.setHours(0, 0, 0, 0);
       return { date: d, label: part.trim() };
     }).filter(Boolean);
