@@ -603,6 +603,17 @@
 
   /* ROW COUNTS */
   function persist() { save(K.rows, S.rows); }
+
+  function moveRowToTop(r) {
+    if (!r) return;
+    var idx = S.rows.indexOf(r);
+    if (idx > 0) {
+      S.rows.splice(idx, 1);
+      S.rows.unshift(r);
+      persist();
+      render();
+    }
+  }
   function counts() {
     $('storeCount').textContent = S.rows.length + ' items';
     $('empty').classList.toggle('hidden', S.rows.length > 0);
@@ -998,7 +1009,7 @@
     r.x = expiry;
     r.editing = false;
 
-    if (S.rows.indexOf(r) === -1) S.rows.push(r);
+    if (S.rows.indexOf(r) === -1) S.rows.unshift(r);
 
     syncQueue = syncQueue.filter(function (item) {
       return !(item.localId === r._localId && item.status === 'failed');
@@ -1209,6 +1220,7 @@
     }
 
     if (existing) {
+      moveRowToTop(existing);
       openItemModal(existing, 'store', null, 'modalExpiryPicker');
       return;
     }
@@ -1322,13 +1334,9 @@
 
     try {
       var supported = await window.BarcodeDetector.getSupportedFormats();
-      var preferredFormats = [
-        'ean_13', 'ean_8', 'upc_a', 'upc_e',
-        'code_128', 'code_39', 'itf', 'codabar',
-        'qr_code', 'data_matrix'
-      ];
-      var formats = preferredFormats.filter(function (format) {
-        return supported.indexOf(format) !== -1;
+      var blocked2dFormats = ['qr_code', 'data_matrix', 'aztec', 'pdf417'];
+      var formats = supported.filter(function (format) {
+        return blocked2dFormats.indexOf(format) === -1;
       });
 
       if (!formats.length) {
