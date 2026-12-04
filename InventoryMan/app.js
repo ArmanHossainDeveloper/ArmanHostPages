@@ -844,6 +844,14 @@
 
     customPickerState.year = String(val);
     var finalLabel = customPickerState.day + '-' + customPickerState.month + '-' + customPickerState.year;
+
+    // The date is committed here. Clear the picker state before saving so
+    // saveModalItem() does not try to add the same date a second time.
+    customPickerState.day = '';
+    customPickerState.month = '';
+    customPickerState.year = '';
+    customPickerState.step = 'day';
+
     closeCustomDatePicker();
     addOrUpdateModalExpiryDate({ label: finalLabel });
   }
