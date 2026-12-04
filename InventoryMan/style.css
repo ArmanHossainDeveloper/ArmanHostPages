@@ -1331,3 +1331,41 @@
     max-width: 100%;
   }
 }
+
+/* Dedicated compact layout for Expiry Monitoring's Remove dialog.
+   The Store editor keeps its normal barcode/price/notes grid unchanged. */
+#itemModal .modal-card.expiry-remove-mode {
+  width: min(420px, calc(var(--visual-viewport-width, 100vw) - 36px));
+  padding: 16px;
+}
+
+#itemModal .modal-card.expiry-remove-mode .modal-grid {
+  display: none;
+}
+
+#itemModal .modal-card.expiry-remove-mode .expired-removal {
+  display: block;
+  margin: 4px 0 0;
+  padding: 12px;
+}
+
+#itemModal .modal-card.expiry-remove-mode .expired-removal-info {
+  margin: 0 0 10px;
+}
+
+#itemModal .modal-card.expiry-remove-mode #modalRemoveQty {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+
+#itemModal .modal-card.expiry-remove-mode #modalRemoveBtn {
+  width: 100%;
+  min-height: 44px;
+  margin: 10px 0 0;
+  justify-content: center;
+}
+
+#itemModal .modal-card.expiry-remove-mode .modal-actions {
+  margin-top: 10px;
+}

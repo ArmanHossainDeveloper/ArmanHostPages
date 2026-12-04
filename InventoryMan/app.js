@@ -1081,6 +1081,7 @@
     var info = productInfo(row.b);
 
     if (mode === 'expiry') {
+      $('itemModal').querySelector('.modal-card').classList.add('expiry-remove-mode');
       $('itemModalTitle').textContent = 'Remove item';
       $('itemModalSubtitle').textContent = info ? (info.details || 'Product details') : String(row.b || '');
       $('modalExpiredQty').textContent = Number(row.expiredQty) || 0;
@@ -1093,7 +1094,8 @@
       $('modalSaveBtn').classList.add('hidden');
       $('modalDeleteBtn').classList.add('hidden');
       if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.add('hidden');
-      $('modalPrice').closest('.modal-price-notes-row').classList.add('hidden');
+      if ($('modalPrice')) $('modalPrice').classList.add('hidden');
+      if ($('modalNotes')) $('modalNotes').classList.add('hidden');
       $('modalExpiry').closest('.modal-expiry-editor').classList.add('hidden');
       $('itemModal').classList.remove('hidden');
       $('itemModal').setAttribute('aria-hidden', 'false');
@@ -1106,6 +1108,7 @@
       return;
     }
 
+    $('itemModal').querySelector('.modal-card').classList.remove('expiry-remove-mode');
     if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.remove('hidden');
     if ($('modalPrice')) $('modalPrice').classList.remove('hidden');
     if ($('modalNotes')) $('modalNotes').classList.remove('hidden');
