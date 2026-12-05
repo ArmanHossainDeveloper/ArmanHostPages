@@ -2201,6 +2201,83 @@
   var navDropdown = $('navDropdown');
   var desktopUserMount = $('desktopUserMount');
   var mobileUserMount = $('mobileUserMount');
+  var pinnedTabsBar = $('pinnedTabsBar');
+
+  var tabIconMap = {
+    searchTab: '⌕',
+    priceTab: '＄',
+    expirySubmissionTab: '＋',
+    expiryTab: '◷',
+    inventoryTab: '▤',
+    stockTab: '▦',
+    receiveTab: '↓'
+  };
+  var pinnedTabs = [];
+  try {
+    var savedPinnedTabs = JSON.parse(localStorage.getItem('inv_pinned_tabs') || '[]');
+    if (Array.isArray(savedPinnedTabs)) pinnedTabs = savedPinnedTabs.filter(function (id) {
+      return !!document.querySelector('.tab[data-tab="' + id + '"]');
+    });
+  } catch (e) {}
+
+  function savePinnedTabs() {
+    try { localStorage.setItem('inv_pinned_tabs', JSON.stringify(pinnedTabs)); } catch (e) {}
+  }
+
+  function renderPinnedTabs() {
+    document.querySelectorAll('.tab[data-tab]').forEach(function (tab) {
+      var id = tab.dataset.tab;
+      var label = tab.getAttribute('data-label') || tab.textContent.trim();
+      tab.setAttribute('data-label', label);
+      tab.innerHTML = '<span class="tab-icon" aria-hidden="true">' + (tabIconMap[id] || '•') +
+        '</span><span class="tab-label">' + label + '</span>' +
+        '<span class="tab-pin-toggle" role="button" tabindex="0" data-pin-tab="' + id + '" aria-label="' +
+        (pinnedTabs.indexOf(id) >= 0 ? 'Unpin ' : 'Pin ') + label + '" title="' +
+        (pinnedTabs.indexOf(id) >= 0 ? 'Unpin tab' : 'Pin tab') + '">' +
+        (pinnedTabs.indexOf(id) >= 0 ? '📌' : '⌖') + '</span>';
+    });
+
+    if (!pinnedTabsBar) return;
+    pinnedTabsBar.innerHTML = pinnedTabs.map(function (id) {
+      var tab = document.querySelector('.tab[data-tab="' + id + '"]');
+      if (!tab) return '';
+      return '<button type="button" class="pinned-tab-icon' + (id === activeTabId ? ' active' : '') +
+        '" data-open-pinned-tab="' + id + '" aria-label="' + tab.getAttribute('data-label') +
+        '" title="' + tab.getAttribute('data-label') + '">' + (tabIconMap[id] || '•') + '</button>';
+    }).join('');
+  }
+
+  if (navDropdown) {
+    function togglePinnedTab(e) {
+      var pinButton = e.target.closest('[data-pin-tab]');
+      if (!pinButton) return;
+      e.preventDefault();
+      e.stopPropagation();
+      var id = pinButton.getAttribute('data-pin-tab');
+      var index = pinnedTabs.indexOf(id);
+      if (index >= 0) pinnedTabs.splice(index, 1);
+      else pinnedTabs.push(id);
+      savePinnedTabs();
+      renderPinnedTabs();
+    }
+    navDropdown.addEventListener('click', togglePinnedTab, true);
+    navDropdown.addEventListener('keydown', function (e) {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-pin-tab]')) {
+        togglePinnedTab(e);
+      }
+    }, true);
+  }
+
+  if (pinnedTabsBar) {
+    pinnedTabsBar.addEventListener('click', function (e) {
+      var button = e.target.closest('[data-open-pinned-tab]');
+      if (!button) return;
+      switchTab(button.getAttribute('data-open-pinned-tab'));
+      closeNavDropdown();
+    });
+  }
+
+  renderPinnedTabs();
 
   function placeUserMenu() {
     var menu = document.querySelector('#appView .user-menu');
@@ -2379,6 +2456,7 @@
 
   function switchTab(tabId) {
     activeTabId = tabId;
+    renderPinnedTabs();
     var appView = $('appView');
     if (appView) {
       appView.classList.toggle('price-check-mode', tabId === 'priceTab');
