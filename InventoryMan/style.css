@@ -2158,3 +2158,28 @@ body:has(#appView.my-store-mode) { height: 100dvh; }
   .tab { padding: 9px 10px; }
   .tab-pin-toggle { margin-left: 4px; }
 }
+
+
+/* Keep Price Check and My Store lists centered on desktop, matching other tabs. */
+@media (min-width: 900px) {
+  #priceTab .price-check-list,
+  #appView.price-check-mode #priceTab .price-check-list {
+    width: 100%;
+    max-width: 1000px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  #inventoryTab #rows.store-card-list,
+  #appView.my-store-mode #inventoryTab #rows.store-card-list {
+    width: 100%;
+    max-width: 1000px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  #inventoryTab #rows.store-card-list > .store-item-card {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
