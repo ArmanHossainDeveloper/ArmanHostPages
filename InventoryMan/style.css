@@ -1785,7 +1785,7 @@ body:has(#appView.price-check-mode) {
   height: auto;
   min-height: 0;
   max-height: none;
-  margin: 8px 0;
+  margin: 8px auto;
   overflow: hidden;
   box-sizing: border-box;
 }
@@ -2040,7 +2040,7 @@ body:has(#appView.my-store-mode) { height: 100dvh; }
   height: auto;
   min-height: 0;
   max-height: none;
-  margin: 8px 0;
+  margin: 8px auto;
   overflow: hidden;
   box-sizing: border-box;
 }
