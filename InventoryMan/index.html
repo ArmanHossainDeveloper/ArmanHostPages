@@ -101,13 +101,16 @@
           <section id="expirySubmissionTab" class="tab-content">
             <section class="card">
               <div class="expiry-submission-toolbar">
+                <div class="expiry-submission-filter-row">
                   <select id="expirySubmissionCategory" class="expiry-submission-category">
                     <option value="">All categories</option>
                   </select>
-                <div class="expiry-submission-count-wrap">
+                  <div class="expiry-submission-count-wrap">
                   <span>Total items</span>
                   <strong id="expirySubmissionCount">0</strong>
+                  </div>
                 </div>
+                <button type="button" id="expirySubmissionCopyJsonBtn" class="primary store-scan-btn expiry-submission-copy-json-btn">Copy JSON</button>
               </div>
               <div id="expirySubmissionList" class="expiry-submission-list"></div>
             </section>

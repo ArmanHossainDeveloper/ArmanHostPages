@@ -1399,7 +1399,7 @@
   var expirySubmissionNeedsRender = true;
   var expirySubmissionCategory = '';
   var expirySubmissionRows = [];
-  var expirySubmissionEstimatedCardHeight = 230;
+  var expirySubmissionEstimatedCardHeight = 390;
   var expirySubmissionBuffer = 5;
 
   var storeCardHeightCache = Object.create(null);
@@ -2432,9 +2432,10 @@
     var host = $('expirySubmissionList');
     if (!host || !expirySubmissionRows.length) return;
     var cardHeight = expirySubmissionEstimatedCardHeight;
-    var hostTop = host.getBoundingClientRect().top + window.pageYOffset;
-    var top = Math.max(0, window.pageYOffset - hostTop - 260);
-    var bottom = Math.max(0, window.pageYOffset + window.innerHeight - hostTop + 260);
+    // The results container is the only scrolling region in this tab.
+    // Virtualize against its own scroll position, not the document viewport.
+    var top = Math.max(0, host.scrollTop - 260);
+    var bottom = Math.max(0, host.scrollTop + host.clientHeight + 260);
     var start = Math.max(0, Math.floor(top / cardHeight) - expirySubmissionBuffer);
     var end = Math.min(expirySubmissionRows.length, Math.ceil(bottom / cardHeight) + expirySubmissionBuffer);
     var html = '<div class="expiry-submission-spacer" style="height:' + (start * cardHeight) + 'px"></div>';
@@ -2445,10 +2446,45 @@
 
   $('expirySubmissionCategory').addEventListener('change', function () {
     expirySubmissionCategory = this.value || '';
+    var list = $('expirySubmissionList');
+    if (list) list.scrollTop = 0;
     renderExpirySubmission();
   });
 
-  window.addEventListener('scroll', function () {
+  $('expirySubmissionCopyJsonBtn').addEventListener('click', async function () {
+    // Export the currently filtered rows, including the same generated barcode
+    // value and latest expiry date shown in the Expiry Submission list.
+    var exportRows = expirySubmissionRows.map(function (row) {
+      return [
+        String(row.b || ''),
+        String(expirySubmissionRandom(row)),
+        expirySubmissionLatestDate(row)
+      ];
+    });
+    var json = JSON.stringify(exportRows);
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(json);
+      } else {
+        var textarea = document.createElement('textarea');
+        textarea.value = json;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        var copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error('Clipboard copy was not successful.');
+      }
+      toast('Filtered JSON copied to clipboard.');
+    } catch (error) {
+      toast('Could not copy JSON. Please allow clipboard access.', true);
+    }
+  });
+
+  $('expirySubmissionList').addEventListener('scroll', function () {
     if (activeTabId === 'expirySubmissionTab') renderExpirySubmissionWindow();
   }, { passive: true });
   window.addEventListener('resize', function () {
@@ -2462,6 +2498,7 @@
     if (appView) {
       appView.classList.toggle('price-check-mode', tabId === 'priceTab');
       appView.classList.toggle('my-store-mode', tabId === 'inventoryTab');
+      appView.classList.toggle('expiry-submission-mode', tabId === 'expirySubmissionTab');
     }
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.classList.toggle(

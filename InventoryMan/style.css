@@ -1511,30 +1511,49 @@
 }
 
 
-/* Expiry Submission: clean, proportional Code 128 rows. */
+/* Expiry Submission: fixed controls with a scrollable results list. */
+#expirySubmissionTab > .card {
+  padding-top: 0;
+}
 .expiry-submission-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 14px;
-  margin-bottom: 14px;
-}
-.expiry-submission-category-label {
-  display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 600;
+  gap: 8px;
+  margin: 0 -16px 14px;
+  padding: 14px 16px 12px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  border-radius: 12px 12px 0 0;
 }
-.expiry-submission-category { 
-	width: 100%;
-    height: 40px;
-    padding: 0 9px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-	background: var(--card);
+.expiry-submission-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.expiry-submission-category {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 40px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+.expiry-submission-copy-json-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 40px;
+  margin: 0;
+  padding: 0 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 .expiry-submission-count-wrap {
   display: flex;
@@ -2181,4 +2200,154 @@ body:has(#appView.my-store-mode) { height: 100dvh; }
     margin-right: auto;
     box-sizing: border-box;
   }
+}
+
+
+/* Expiry Submission: lock the workspace to the viewport, keep filters/actions
+   fixed, and make only the item list independently scrollable. */
+html:has(#appView.expiry-submission-mode),
+body:has(#appView.expiry-submission-mode) {
+  height: 100%;
+  overflow: hidden;
+}
+body:has(#appView.expiry-submission-mode) { height: 100dvh; }
+#appView.expiry-submission-mode {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.expiry-submission-mode .app-shell {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.expiry-submission-mode .sidebar {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+#appView.expiry-submission-mode .app-body {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.expiry-submission-mode main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+#appView.expiry-submission-mode #expirySubmissionTab.active {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.expiry-submission-mode #expirySubmissionTab > .card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 8px auto;
+  padding-top: 10px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+#appView.expiry-submission-mode #expirySubmissionTab .expiry-submission-toolbar {
+  position: static;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  box-sizing: border-box;
+  z-index: 2;
+}
+#appView.expiry-submission-mode #expirySubmissionTab .expiry-submission-list {
+  display: block;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding: 1px 3px 12px 0;
+}
+#appView.expiry-submission-mode #expirySubmissionTab .expiry-submission-empty,
+#appView.expiry-submission-mode #expirySubmissionTab .expiry-empty {
+  flex: 0 0 auto;
+}
+@media (min-width: 601px) {
+  #appView.expiry-submission-mode #expirySubmissionTab > .card {
+    max-width: 960px;
+    align-self: center;
+  }
+}
+@media (max-width: 600px) {
+  #appView.expiry-submission-mode .app-shell {
+    display: block;
+    height: 100%;
+  }
+  #appView.expiry-submission-mode .app-body {
+    height: 100%;
+    padding-top: 52px;
+    box-sizing: border-box;
+  }
+  #appView.expiry-submission-mode main {
+    height: calc(100% - 52px);
+    padding: 0 10px 6px;
+    box-sizing: border-box;
+  }
+  #appView.expiry-submission-mode #expirySubmissionTab > .card {
+    margin: 6px 0;
+    padding: 10px;
+  }
+}
+
+
+
+/* Expiry Submission: give each of the three barcodes real layout space. */
+#appView.expiry-submission-mode #expirySubmissionTab .expiry-submission-card {
+  gap: 16px !important;
+  margin-bottom: 16px;
+  padding: 14px 12px;
+}
+#appView.expiry-submission-mode #expirySubmissionTab .expiry-submission-barcode-row {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px !important;
+  width: 100%;
+  min-height: 104px;
+  padding: 8px 4px;
+  box-sizing: border-box;
+  overflow: visible;
+}
+#appView.expiry-submission-mode #expirySubmissionTab .expiry-submission-barcode-svg {
+  display: block;
+  width: auto !important;
+  max-width: 100%;
+  height: 63px !important;
+  min-width: 0;
+  flex: 0 0 63px !important;
+  overflow: visible;
+}
+#appView.expiry-submission-mode #expirySubmissionTab .expiry-submission-barcode-text {
+  font-size: 12px;
+  line-height: 16px;
 }
