@@ -29,6 +29,7 @@
           <div class="tab-list">
             <button class="tab active" data-tab="searchTab">Search</button>
             <button class="tab" data-tab="priceTab">Price Check</button>
+            <button class="tab" data-tab="expirySubmissionTab">Expiry Submission</button>
             <button class="tab" data-tab="expiryTab">Expiry Monitoring</button>
             <button class="tab" data-tab="inventoryTab">My Store</button>
             <button class="tab" data-tab="stockTab">Inventory</button>
@@ -84,6 +85,24 @@
             </section>
           </section>
 
+          <!-- EXPIRY SUBMISSION -->
+          <section id="expirySubmissionTab" class="tab-content">
+            <section class="card">
+              <div class="expiry-submission-toolbar">
+                <label class="expiry-submission-category-label" for="expirySubmissionCategory">Category
+                  <select id="expirySubmissionCategory" class="expiry-submission-category">
+                    <option value="">All categories</option>
+                  </select>
+                </label>
+                <div class="expiry-submission-count-wrap">
+                  <span>Total items</span>
+                  <strong id="expirySubmissionCount">0</strong>
+                </div>
+              </div>
+              <div id="expirySubmissionList" class="expiry-submission-list"></div>
+            </section>
+          </section>
+
           <!-- EXPIRY MONITORING -->
           <section id="expiryTab" class="tab-content">
             <section class="card">
@@ -114,6 +133,27 @@
                   <div class="store-heading">
                     <h2>Total: </h2>
                     <small id="storeCount">0 items</small>
+                  </div>
+                  <div class="store-view-controls">
+                    <select id="storeSort" class="store-view-select" aria-label="Sort store items">
+                      <option value="barcode-asc">Barcode: Small → Large</option>
+                      <option value="barcode-desc">Barcode: Large → Small</option>
+                      <option value="vendor-asc">Vendor code: Small → Large</option>
+                      <option value="vendor-desc">Vendor code: Large → Small</option>
+                      <option value="category-asc">Category: Small → Large</option>
+                      <option value="category-desc">Category: Large → Small</option>
+                      <option value="price-asc">Price: Low → High</option>
+                      <option value="price-desc">Price: High → Low</option>
+                    </select>
+                    <details class="store-filter-menu">
+                      <summary>Filter</summary>
+                      <div class="store-filter-panel">
+                        <label>Vendor<select id="storeVendorFilter"><option value="">All vendors</option></select></label>
+                        <label>Category<select id="storeCategoryFilter"><option value="">All categories</option></select></label>
+                        <label>Returnability<select id="storeReturnabilityFilter"><option value="">All returnability</option></select></label>
+                        <button type="button" id="storeClearFilters" class="secondary">Clear filters</button>
+                      </div>
+                    </details>
                   </div>
                 </div>
 

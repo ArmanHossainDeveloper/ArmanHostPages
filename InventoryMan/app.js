@@ -1391,55 +1391,202 @@
       .join(', ');
   }
 
-  /* RENDER MY STORE */
+  /* RENDER MY STORE: virtualized window keeps the full data array but only
+     mounts cards near the viewport. Measured heights support wrapped content. */
+  var activeTabId = 'searchTab';
+  var storeNeedsRender = true;
+  var expiryNeedsRender = true;
+  var expirySubmissionNeedsRender = true;
+  var expirySubmissionCategory = '';
+  var expirySubmissionRows = [];
+  var expirySubmissionEstimatedCardHeight = 174;
+  var expirySubmissionBuffer = 5;
+
+  var storeCardHeightCache = Object.create(null);
+  var storeSortMode = 'barcode-asc';
+  var storeVendorFilter = '';
+  var storeCategoryFilter = '';
+  var storeReturnabilityFilter = '';
+  var storeDisplayRows = [];
+  var storeViewDirty = true;
+  var storeEstimatedCardHeight = 112;
+  var storeVirtualBuffer = 8;
+  var storeVirtualFrame = 0;
+
+  function storeRowKey(row, index) {
+    if (row) return String(ensureLocalRowId(row));
+    return 'row-' + index;
+  }
+
+  function storeCardMarkup(r, i) {
+    var v = vendorInfo(r.b) || [];
+    var vendorCode = v[0] == null ? '' : String(v[0]);
+    var vendorNameText = v[1] == null ? '' : String(v[1]);
+    var categoryDetails = categoryName(r.b);
+    var returnabilityDetails = returnabilityName(r.b);
+    var expiryText = formatExpiryList(r.x);
+    var notesText = r.n == null ? '' : String(r.n);
+    var stateClass = r.editing ? ' edited' : '';
+    var priceText = r.p == null ? '' : formatPriceValue(r.p);
+
+    return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '" data-vkey="' + esc(storeRowKey(r, i)) + '">' +
+      '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(r.b || '') + '</span>' +
+      (priceText ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '</div>' +
+      '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(sku(r.b), details(r.b))) + '</div>' +
+      '<div class="store-card-row store-card-row-3">' + esc(joinWithDash(vendorCode, vendorNameText)) + '</div>' +
+      '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
+      '<div class="store-card-row store-card-row-5">' + esc(expiryText) + '</div>' +
+      '<div class="store-card-row store-card-row-6">' + esc(notesText) + '</div>' +
+      '</article>';
+  }
+
+  function storeHeightPrefix() {
+    var prefix = new Array(storeDisplayRows.length + 1);
+    prefix[0] = 0;
+    for (var i = 0; i < storeDisplayRows.length; i++) {
+      var entry = storeDisplayRows[i];
+      prefix[i + 1] = prefix[i] + (storeCardHeightCache[storeRowKey(entry.row, entry.index)] || storeEstimatedCardHeight) + 8;
+    }
+    return prefix;
+  }
+
+  function storeMasterInfo(row) {
+    var m = masterFind(row && row.b);
+    var vendorId = m && m[3] != null ? String(m[3]) : '';
+    var categoryId = m && m[4] != null ? String(m[4]) : '';
+    var vendor = S.master && !Array.isArray(S.master) && S.master.vendors ? S.master.vendors[vendorId] : null;
+    var returnabilityId = vendor && vendor[2] != null ? String(vendor[2]) : '';
+    return { vendorId: vendorId, categoryId: categoryId, returnabilityId: returnabilityId };
+  }
+
+  function storeSortValue(a, b, mode) {
+    var av, bv;
+    if (mode.indexOf('barcode') === 0) { av = a.row.b || ''; bv = b.row.b || ''; }
+    else if (mode.indexOf('vendor') === 0) { av = storeMasterInfo(a.row).vendorId; bv = storeMasterInfo(b.row).vendorId; }
+    else if (mode.indexOf('category') === 0) { av = storeMasterInfo(a.row).categoryId; bv = storeMasterInfo(b.row).categoryId; }
+    else { av = Number(a.row.p) || 0; bv = Number(b.row.p) || 0; }
+    var cmp = mode.indexOf('price') === 0 ? av - bv : String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' });
+    return mode.endsWith('desc') ? -cmp : cmp;
+  }
+
+  function buildStoreDisplayRows() {
+    storeDisplayRows = S.rows.map(function (row, index) { return { row: row, index: index }; })
+      .filter(function (entry) {
+        var info = storeMasterInfo(entry.row);
+        return (!storeVendorFilter || info.vendorId === storeVendorFilter) &&
+          (!storeCategoryFilter || info.categoryId === storeCategoryFilter) &&
+          (!storeReturnabilityFilter || info.returnabilityId === storeReturnabilityFilter);
+      });
+    storeDisplayRows.sort(function (a, b) { return storeSortValue(a, b, storeSortMode) || (a.index - b.index); });
+  }
+
+  function populateStoreFilterOptions() {
+    var vendorSelect = $('storeVendorFilter');
+    var categorySelect = $('storeCategoryFilter');
+    var returnSelect = $('storeReturnabilityFilter');
+    if (!vendorSelect || !categorySelect || !returnSelect) return;
+    var vendors = {}, categories = {}, returns = {};
+    S.rows.forEach(function (row) {
+      var info = storeMasterInfo(row);
+      if (info.vendorId) vendors[info.vendorId] = true;
+      if (info.categoryId) categories[info.categoryId] = true;
+      if (info.returnabilityId) returns[info.returnabilityId] = true;
+    });
+    function fill(select, firstLabel, values, labels, current) {
+      var ids = Object.keys(values).sort(function (a, b) { return String(labels[a] || a).localeCompare(String(labels[b] || b), undefined, { numeric: true, sensitivity: 'base' }); });
+      select.innerHTML = '<option value="">' + firstLabel + '</option>' + ids.map(function (id) { return '<option value="' + esc(id) + '">' + esc(labels[id] || id) + '</option>'; }).join('');
+      select.value = values[current] ? current : '';
+    }
+    var master = S.master && !Array.isArray(S.master) ? S.master : {};
+    var vendorLabels = {}, categoryLabels = {}, returnLabels = {};
+    Object.keys(vendors).forEach(function (id) { var v = master.vendors && master.vendors[id] || []; vendorLabels[id] = [v[0], v[1]].filter(Boolean).join(' — ') || ('Vendor ' + id); });
+    Object.keys(categories).forEach(function (id) { categoryLabels[id] = master.categories && master.categories[id] || ('Category ' + id); });
+    Object.keys(returns).forEach(function (id) { returnLabels[id] = master.returnability && master.returnability[id] || id; });
+    fill(vendorSelect, 'All vendors', vendors, vendorLabels, storeVendorFilter);
+    fill(categorySelect, 'All categories', categories, categoryLabels, storeCategoryFilter);
+    fill(returnSelect, 'All returnability', returns, returnLabels, storeReturnabilityFilter);
+  }
+
+  function storeIndexAtOffset(prefix, offset) {
+    var lo = 0, hi = prefix.length - 1;
+    while (lo < hi) {
+      var mid = Math.floor((lo + hi + 1) / 2);
+      if (prefix[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return Math.min(lo, Math.max(0, storeDisplayRows.length - 1));
+  }
+
+  function renderStoreWindow() {
+    // Do not build or measure the Store list while its tab is hidden.
+    if (activeTabId !== 'inventoryTab') {
+      storeNeedsRender = true;
+      return;
+    }
+    var host = $('rows');
+    if (!host) return;
+    if (storeViewDirty) {
+      populateStoreFilterOptions();
+      buildStoreDisplayRows();
+      storeViewDirty = false;
+    }
+    if (!storeDisplayRows.length) { host.innerHTML = S.rows.length ? '<div class="expiry-empty">No store items match these filters.</div>' : ''; storeNeedsRender = false; return; }
+
+    var prefix = storeHeightPrefix();
+    var hostTop = host.getBoundingClientRect().top + window.pageYOffset;
+    var viewportTop = Math.max(0, window.pageYOffset - hostTop - 300);
+    var viewportBottom = Math.max(0, window.pageYOffset + window.innerHeight - hostTop + 300);
+    var start = Math.max(0, storeIndexAtOffset(prefix, viewportTop) - storeVirtualBuffer);
+    var end = Math.min(storeDisplayRows.length, storeIndexAtOffset(prefix, viewportBottom) + storeVirtualBuffer + 1);
+
+    var html = '<div class="store-virtual-spacer" aria-hidden="true" style="height:' + prefix[start] + 'px"></div>';
+    for (var i = start; i < end; i++) {
+      var entry = storeDisplayRows[i];
+      html += storeCardMarkup(entry.row, entry.index);
+    }
+    html += '<div class="store-virtual-spacer" aria-hidden="true" style="height:' + Math.max(0, prefix[storeDisplayRows.length] - prefix[end]) + 'px"></div>';
+    host.innerHTML = html;
+
+    // Measure actual card heights so long notes / wrapped text remain accurately scrollable.
+    var cards = host.querySelectorAll('.store-item-card');
+    var changed = false;
+    cards.forEach(function (card) {
+      var key = card.getAttribute('data-vkey');
+      var height = card.getBoundingClientRect().height;
+      if (key && height > 0 && Math.abs((storeCardHeightCache[key] || 0) - height) > 1) {
+        storeCardHeightCache[key] = height;
+        changed = true;
+      }
+    });
+    if (changed) {
+      var measuredPrefix = storeHeightPrefix();
+      var spacers = host.querySelectorAll('.store-virtual-spacer');
+      if (spacers[0]) spacers[0].style.height = measuredPrefix[start] + 'px';
+      if (spacers[1]) spacers[1].style.height = Math.max(0, measuredPrefix[storeDisplayRows.length] - measuredPrefix[end]) + 'px';
+    }
+    storeNeedsRender = false;
+  }
+
+  function scheduleStoreWindowRender() {
+    if (activeTabId !== 'inventoryTab' || storeVirtualFrame) return;
+    storeVirtualFrame = window.requestAnimationFrame(function () {
+      storeVirtualFrame = 0;
+      renderStoreWindow();
+    });
+  }
+
+  window.addEventListener('scroll', scheduleStoreWindowRender, { passive: true });
+  window.addEventListener('resize', scheduleStoreWindowRender);
+
   function render() {
     $('whoName').textContent = S.user || '';
     updateUserStatus();
-
-    $('rows').innerHTML = S.rows.map(function (r, i) {
-      var v = vendorInfo(r.b) || [];
-      var vendorCode = v[0] == null ? '' : String(v[0]);
-      var vendorNameText = v[1] == null ? '' : String(v[1]);
-
-      var categoryDetails = categoryName(r.b);
-      var returnabilityDetails = returnabilityName(r.b);
-      var expiryText = formatExpiryList(r.x);
-      var notesText = r.n == null ? '' : String(r.n);
-
-      var stateClass = r.editing ? ' edited' : '';
-      var priceText = r.p == null ? '' : formatPriceValue(r.p);
-
-      return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '">' +
-
-        '<div class="store-card-row store-card-row-1">' +
-          '<span class="store-card-barcode">' + esc(r.b || '') + '</span>' +
-          (priceText ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') +
-        '</div>' +
-
-        '<div class="store-card-row store-card-row-2">' +
-          esc(joinWithDash(sku(r.b), details(r.b))) +
-        '</div>' +
-
-        '<div class="store-card-row store-card-row-3">' +
-          esc(joinWithDash(vendorCode, vendorNameText)) +
-        '</div>' +
-
-        '<div class="store-card-row store-card-row-4">' +
-          esc(joinWithDash(categoryDetails, returnabilityDetails)) +
-        '</div>' +
-
-        '<div class="store-card-row store-card-row-5">' +
-          esc(expiryText) +
-        '</div>' +
-
-        '<div class="store-card-row store-card-row-6">' +
-          esc(notesText) +
-        '</div>' +
-      '</article>';
-    }).join('');
-
+    storeViewDirty = true;
+    expirySubmissionNeedsRender = true;
+    renderStoreWindow();
     counts();
     renderExpiry();
+    if (activeTabId === 'expirySubmissionTab') renderExpirySubmission();
   }
 
   function joinWithDash(a, b) {
@@ -1448,6 +1595,31 @@
     if (a && b) return a + ' - ' + b;
     return a || b;
   }
+
+  $('storeSort').addEventListener('change', function () {
+    storeSortMode = this.value || 'barcode-asc';
+    storeViewDirty = true;
+    storeCardHeightCache = Object.create(null);
+    storeNeedsRender = true;
+    renderStoreWindow();
+  });
+  ['storeVendorFilter', 'storeCategoryFilter', 'storeReturnabilityFilter'].forEach(function (id) {
+    $(id).addEventListener('change', function () {
+      if (id === 'storeVendorFilter') storeVendorFilter = this.value;
+      if (id === 'storeCategoryFilter') storeCategoryFilter = this.value;
+      if (id === 'storeReturnabilityFilter') storeReturnabilityFilter = this.value;
+      storeViewDirty = true;
+      storeCardHeightCache = Object.create(null);
+      storeNeedsRender = true;
+      renderStoreWindow();
+    });
+  });
+  $('storeClearFilters').addEventListener('click', function () {
+    storeVendorFilter = storeCategoryFilter = storeReturnabilityFilter = '';
+    storeViewDirty = true;
+    storeNeedsRender = true;
+    renderStoreWindow();
+  });
 
   $('rows').addEventListener('click', function (e) {
     var card = e.target.closest('.store-item-card');
@@ -1768,15 +1940,17 @@
   function vendorFilterOptions() {
     var select = $('expiryVendorFilter');
     if (!select) return;
-
-    var current = expiryVendorFilter;
+    var available = {};
+    S.rows.forEach(function (row) {
+      var info = storeMasterInfo(row);
+      if (info.vendorId) available[info.vendorId] = true;
+    });
     var vendors = S.master && !Array.isArray(S.master) ? (S.master.vendors || {}) : {};
-    var ids = Object.keys(vendors).sort(function (a, b) {
+    var ids = Object.keys(available).sort(function (a, b) {
       var an = vendors[a] && vendors[a][1] != null ? String(vendors[a][1]) : '';
       var bn = vendors[b] && vendors[b][1] != null ? String(vendors[b][1]) : '';
-      return an.localeCompare(bn);
+      return an.localeCompare(bn, undefined, { numeric: true, sensitivity: 'base' });
     });
-
     select.innerHTML = '<option value="">All Vendors</option>' + ids.map(function (id) {
       var v = vendors[id] || [];
       var number = v[0] == null ? '' : String(v[0]);
@@ -1784,13 +1958,8 @@
       var label = number && name ? number + ' — ' + name : number || name || ('Vendor ' + id);
       return '<option value="' + esc(id) + '">' + esc(label) + '</option>';
     }).join('');
-
-    if (ids.indexOf(String(current)) !== -1) {
-      select.value = String(current);
-    } else {
-      expiryVendorFilter = '';
-      select.value = '';
-    }
+    if (available[String(expiryVendorFilter)]) select.value = String(expiryVendorFilter);
+    else { expiryVendorFilter = ''; select.value = ''; }
   }
 
   function matchesExpiryVendor(row) {
@@ -1816,7 +1985,13 @@
   }
 
   function renderExpiry() {
+    // Expiry calculations and table DOM are deferred until this tab is visible.
+    if (activeTabId !== 'expiryTab') {
+      expiryNeedsRender = true;
+      return;
+    }
     vendorFilterOptions();
+    expiryNeedsRender = false;
 
     if (expiryRange === 'expired') {
       var recorded = S.rows.filter(function (r) { return Number(r.expiredQty) > 0 && matchesExpiryVendor(r); })
@@ -1950,7 +2125,130 @@
      TAB NAVIGATION
   -------------------------------- */
 
+  function expirySubmissionCategoryId(row) {
+    var m = masterFind(row && row.b);
+    return m && m[4] != null ? String(m[4]) : '';
+  }
+
+  function expirySubmissionLatestDate(row) {
+    var dates = parseExpiryDates(row && row.x);
+    if (!dates.length) return '';
+    dates.sort(function (a, b) { return b.date.getTime() - a.date.getTime(); });
+    var d = dates[0].date;
+    return String(d.getDate()).padStart(2, '0') + String(d.getMonth() + 1).padStart(2, '0') + String(d.getFullYear());
+  }
+
+  // Stable pseudo-random number per product barcode, in the requested 3–24 range.
+  // This avoids changing the second barcode when the virtual list is re-rendered.
+  function expirySubmissionRandom(row) {
+    var value = String(row && row.b || '');
+    var hash = 2166136261;
+    for (var i = 0; i < value.length; i++) {
+      hash ^= value.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return 3 + ((hash >>> 0) % 22);
+  }
+
+  function code128SvgMarkup(value, className) {
+    var text = String(value == null ? '' : value).trim();
+    var pattern = encodeCode128(text);
+    if (!pattern) return '<div class="expiry-submission-no-barcode">No expiry date</div>';
+    // Match the edit modal barcode: same quiet zone, 46px viewBox height,
+    // and proportional xMidYMid rendering (never stretch the bars).
+    var quiet = 10, height = 46, x = quiet, rects = [];
+    for (var i = 0; i < pattern.length; i++) {
+      var w = Number(pattern.charAt(i));
+      if (i % 2 === 0) rects.push('<rect x="' + x + '" y="0" width="' + w + '" height="' + height + '" fill="#111"/>');
+      x += w;
+    }
+    var width = x + quiet;
+    return '<svg class="' + (className || 'expiry-submission-barcode-svg') + '" viewBox="0 0 ' + width + ' ' + height + '" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Code 128 barcode ' + esc(text) + '">' + rects.join('') + '</svg>';
+  }
+
+  function expirySubmissionCardMarkup(row, index) {
+    var latest = expirySubmissionLatestDate(row);
+    var values = [String(row.b || ''), String(expirySubmissionRandom(row)), latest];
+    return '<article class="expiry-submission-card" data-submission-index="' + index + '">' +
+      values.map(function (value) {
+        return '<div class="expiry-submission-barcode-row">' +
+          code128SvgMarkup(value, 'expiry-submission-barcode-svg') + '</div>';
+      }).join('') + '</article>';
+  }
+
+  function populateExpirySubmissionCategories() {
+    var select = $('expirySubmissionCategory');
+    if (!select) return;
+    var ids = Object.create(null);
+    S.rows.forEach(function (row) {
+      var id = expirySubmissionCategoryId(row);
+      if (id) ids[id] = true;
+    });
+    var master = S.master && !Array.isArray(S.master) ? S.master : {};
+    var values = Object.keys(ids).sort(function (a, b) {
+      return String((master.categories || {})[a] || a).localeCompare(String((master.categories || {})[b] || b), undefined, { numeric: true, sensitivity: 'base' });
+    });
+    select.innerHTML = '<option value="">All categories</option>' + values.map(function (id) {
+      return '<option value="' + esc(id) + '">' + esc((master.categories || {})[id] || ('Category ' + id)) + '</option>';
+    }).join('');
+    select.value = ids[expirySubmissionCategory] ? expirySubmissionCategory : '';
+    expirySubmissionCategory = select.value;
+  }
+
+  function renderExpirySubmission() {
+    if (activeTabId !== 'expirySubmissionTab') {
+      expirySubmissionNeedsRender = true;
+      return;
+    }
+    populateExpirySubmissionCategories();
+    expirySubmissionRows = S.rows.filter(function (row) {
+      return !expirySubmissionCategory || expirySubmissionCategoryId(row) === expirySubmissionCategory;
+    });
+    $('expirySubmissionCount').textContent = String(expirySubmissionRows.length);
+    var host = $('expirySubmissionList');
+    if (!host) return;
+    if (!expirySubmissionRows.length) {
+      host.innerHTML = '<div class="expiry-empty">No items in this category.</div>';
+      expirySubmissionNeedsRender = false;
+      return;
+    }
+    renderExpirySubmissionWindow();
+    expirySubmissionNeedsRender = false;
+  }
+
+  function renderExpirySubmissionWindow() {
+    if (activeTabId !== 'expirySubmissionTab') {
+      expirySubmissionNeedsRender = true;
+      return;
+    }
+    var host = $('expirySubmissionList');
+    if (!host || !expirySubmissionRows.length) return;
+    var cardHeight = expirySubmissionEstimatedCardHeight;
+    var hostTop = host.getBoundingClientRect().top + window.pageYOffset;
+    var top = Math.max(0, window.pageYOffset - hostTop - 260);
+    var bottom = Math.max(0, window.pageYOffset + window.innerHeight - hostTop + 260);
+    var start = Math.max(0, Math.floor(top / cardHeight) - expirySubmissionBuffer);
+    var end = Math.min(expirySubmissionRows.length, Math.ceil(bottom / cardHeight) + expirySubmissionBuffer);
+    var html = '<div class="expiry-submission-spacer" style="height:' + (start * cardHeight) + 'px"></div>';
+    for (var i = start; i < end; i++) html += expirySubmissionCardMarkup(expirySubmissionRows[i], i);
+    html += '<div class="expiry-submission-spacer" style="height:' + Math.max(0, (expirySubmissionRows.length - end) * cardHeight) + 'px"></div>';
+    host.innerHTML = html;
+  }
+
+  $('expirySubmissionCategory').addEventListener('change', function () {
+    expirySubmissionCategory = this.value || '';
+    renderExpirySubmission();
+  });
+
+  window.addEventListener('scroll', function () {
+    if (activeTabId === 'expirySubmissionTab') renderExpirySubmissionWindow();
+  }, { passive: true });
+  window.addEventListener('resize', function () {
+    if (activeTabId === 'expirySubmissionTab') renderExpirySubmissionWindow();
+  });
+
   function switchTab(tabId) {
+    activeTabId = tabId;
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.classList.toggle(
         'active',
@@ -1964,6 +2262,11 @@
         section.id === tabId
       );
     });
+
+    // Mount/update only the data-heavy view the user has opened.
+    if (tabId === 'inventoryTab' && storeNeedsRender) renderStoreWindow();
+    if (tabId === 'expiryTab' && expiryNeedsRender) renderExpiry();
+    if (tabId === 'expirySubmissionTab' && expirySubmissionNeedsRender) renderExpirySubmission();
 
     try {
       sessionStorage.setItem('inv_active_tab', tabId);
