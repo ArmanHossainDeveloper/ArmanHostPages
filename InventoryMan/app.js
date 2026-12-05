@@ -1399,7 +1399,7 @@
   var expirySubmissionNeedsRender = true;
   var expirySubmissionCategory = '';
   var expirySubmissionRows = [];
-  var expirySubmissionEstimatedCardHeight = 174;
+  var expirySubmissionEstimatedCardHeight = 230;
   var expirySubmissionBuffer = 5;
 
   var storeCardHeightCache = Object.create(null);
@@ -2172,7 +2172,9 @@
     return '<article class="expiry-submission-card" data-submission-index="' + index + '">' +
       values.map(function (value) {
         return '<div class="expiry-submission-barcode-row">' +
-          code128SvgMarkup(value, 'expiry-submission-barcode-svg') + '</div>';
+          code128SvgMarkup(value, 'expiry-submission-barcode-svg') +
+          '<div class="expiry-submission-barcode-text">' + esc(value) + '</div>' +
+          '</div>';
       }).join('') + '</article>';
   }
 

@@ -1534,10 +1534,13 @@
 }
 .expiry-submission-barcode-row {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-height: 46px;
+  gap: 2px;
+  min-height: 60px;
   min-width: 0;
+  padding: 3px 6px;
   overflow: hidden;
   background: #fff;
   border-radius: 4px;
@@ -1545,9 +1548,20 @@
 .expiry-submission-barcode-svg {
   display: block;
   width: 100%;
-  height: 46px;
+  height: 42px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 0 42px;
+}
+.expiry-submission-barcode-text {
+  max-width: 100%;
+  color: #111;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 13px;
+  letter-spacing: 0.06em;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .expiry-submission-no-barcode { font-size: 11px; color: #777; }
 @media (max-width: 520px) {
