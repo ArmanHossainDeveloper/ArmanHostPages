@@ -2160,50 +2160,18 @@ body:has(#appView.my-store-mode) { height: 100dvh; }
 }
 
 
-/* FINAL DESKTOP ALIGNMENT FIX
-   Center the actual scrolling list containers, not just their child cards.
-   Keep mobile behavior and the existing full-height scrolling layouts intact. */
+/* Correct desktop alignment: center the complete outer cards in these tabs.
+   Match the standard .card width/margins used by the other tabs while
+   retaining the dedicated full-height flex and scrolling behavior. */
 @media (min-width: 601px) {
-  /* Price Check results */
-  #appView.price-check-mode #priceTab .price-check-list,
-  #priceTab .price-check-list {
+  #appView.price-check-mode #priceTab .price-check-card,
+  #appView.my-store-mode #inventoryTab > .card {
     width: 100%;
-    max-width: 1000px;
+    max-width: 960px;
+    min-width: 0;
+    align-self: center;
     margin-left: auto;
     margin-right: auto;
-    align-self: center;
-    align-items: stretch;
-    box-sizing: border-box;
-  }
-
-  #appView.price-check-mode #priceTab .price-check-list > .price-check-item,
-  #priceTab .price-check-list > .price-check-item {
-    display: flex;
-    width: 100%;
-    max-width: 100%;
-    margin-left: 0;
-    margin-right: 0;
-    box-sizing: border-box;
-  }
-
-  /* My Store results */
-  #appView.my-store-mode #inventoryTab #rows.store-card-list,
-  #inventoryTab #rows.store-card-list {
-    width: 100%;
-    max-width: 1000px;
-    margin-left: auto;
-    margin-right: auto;
-    align-self: center;
-    box-sizing: border-box;
-  }
-
-  #appView.my-store-mode #inventoryTab #rows.store-card-list > .store-item-card,
-  #inventoryTab #rows.store-card-list > .store-item-card {
-    display: flex;
-    width: 100%;
-    max-width: 100%;
-    margin-left: 0;
-    margin-right: 0;
     box-sizing: border-box;
   }
 }
