@@ -1538,9 +1538,9 @@
     if (!storeDisplayRows.length) { host.innerHTML = S.rows.length ? '<div class="expiry-empty">No store items match these filters.</div>' : ''; storeNeedsRender = false; return; }
 
     var prefix = storeHeightPrefix();
-    var hostTop = host.getBoundingClientRect().top + window.pageYOffset;
-    var viewportTop = Math.max(0, window.pageYOffset - hostTop - 300);
-    var viewportBottom = Math.max(0, window.pageYOffset + window.innerHeight - hostTop + 300);
+    // The My Store list owns its scroll area, so virtualize against its local scrollTop.
+    var viewportTop = Math.max(0, host.scrollTop - 300);
+    var viewportBottom = Math.max(0, host.scrollTop + host.clientHeight + 300);
     var start = Math.max(0, storeIndexAtOffset(prefix, viewportTop) - storeVirtualBuffer);
     var end = Math.min(storeDisplayRows.length, storeIndexAtOffset(prefix, viewportBottom) + storeVirtualBuffer + 1);
 
@@ -1580,6 +1580,8 @@
     });
   }
 
+  var storeRowsHost = $('rows');
+  if (storeRowsHost) storeRowsHost.addEventListener('scroll', scheduleStoreWindowRender, { passive: true });
   window.addEventListener('scroll', scheduleStoreWindowRender, { passive: true });
   window.addEventListener('resize', scheduleStoreWindowRender);
 
@@ -2378,7 +2380,10 @@
   function switchTab(tabId) {
     activeTabId = tabId;
     var appView = $('appView');
-    if (appView) appView.classList.toggle('price-check-mode', tabId === 'priceTab');
+    if (appView) {
+      appView.classList.toggle('price-check-mode', tabId === 'priceTab');
+      appView.classList.toggle('my-store-mode', tabId === 'inventoryTab');
+    }
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.classList.toggle(
         'active',

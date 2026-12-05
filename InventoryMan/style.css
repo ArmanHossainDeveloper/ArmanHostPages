@@ -1940,3 +1940,161 @@ body:has(#appView.price-check-mode) {
 #appView.price-check-mode #priceTab .price-check-search-actions .price-check-clear-btn {
   justify-self: end;
 }
+
+
+/* Center Price Check result cards on wider desktop screens */
+@media (min-width: 900px) {
+  #priceTab .price-check-list,
+  #appView.price-check-mode #priceTab .price-check-list {
+    align-items: center;
+  }
+
+  #priceTab .price-check-list > .price-check-item,
+  #appView.price-check-mode #priceTab .price-check-list > .price-check-item {
+    width: 100%;
+    max-width: 1000px;
+    box-sizing: border-box;
+  }
+}
+
+
+/* My Store: keep sort/filter and barcode search controls visible while browsing */
+#inventoryTab .store-header-block {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex: 0 0 auto;
+  margin: 0 0 10px;
+  padding: 10px 0 12px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
+}
+
+/* Keep the filter/search controls contained on narrow screens */
+#inventoryTab .store-top-row,
+#inventoryTab .store-view-controls,
+#inventoryTab .store-barcode-controls {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+#inventoryTab .store-barcode-input,
+#inventoryTab .store-scan-btn {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+
+/* My Store mode: mirror Price Check's viewport-locked layout.
+   This block intentionally comes last to override older Store layout rules. */
+html:has(#appView.my-store-mode),
+body:has(#appView.my-store-mode) {
+  height: 100%;
+  overflow: hidden;
+}
+body:has(#appView.my-store-mode) { height: 100dvh; }
+#appView.my-store-mode {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.my-store-mode .app-shell {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.my-store-mode .sidebar {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+#appView.my-store-mode .app-body {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.my-store-mode main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+#appView.my-store-mode #inventoryTab.active {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.my-store-mode #inventoryTab > .card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 8px 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+#appView.my-store-mode #inventoryTab .store-header-block {
+  position: static;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
+  z-index: 2;
+}
+#appView.my-store-mode #inventoryTab #rows.store-card-list {
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding: 1px 3px 12px 0;
+}
+#appView.my-store-mode #inventoryTab #empty {
+  flex: 0 0 auto;
+}
+#appView.my-store-mode #inventoryTab .store-barcode-controls,
+#appView.my-store-mode #inventoryTab .store-top-row,
+#appView.my-store-mode #inventoryTab .store-view-controls {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+@media (max-width: 600px) {
+  #appView.my-store-mode .app-shell {
+    display: block;
+    height: 100%;
+  }
+  #appView.my-store-mode .app-body {
+    height: 100%;
+    padding-top: 52px;
+    box-sizing: border-box;
+  }
+  #appView.my-store-mode main {
+    height: calc(100% - 52px);
+    padding: 0 10px 6px;
+    box-sizing: border-box;
+  }
+  #appView.my-store-mode #inventoryTab > .card {
+    margin: 6px 0;
+    padding: 10px;
+  }
+}
