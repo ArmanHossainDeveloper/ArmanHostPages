@@ -2344,6 +2344,7 @@
   }
 
   // Stable pseudo-random number per product barcode, in the requested 3–24 range.
+  // Prefix with "00" so handheld barcode scanners can reliably read the value.
   // This avoids changing the second barcode when the virtual list is re-rendered.
   function expirySubmissionRandom(row) {
     var value = String(row && row.b || '');
@@ -2352,7 +2353,7 @@
       hash ^= value.charCodeAt(i);
       hash = Math.imul(hash, 16777619);
     }
-    return 3 + ((hash >>> 0) % 22);
+    return String(3 + ((hash >>> 0) % 22)).padStart(4, '0');
   }
 
   function code128SvgMarkup(value, className) {
