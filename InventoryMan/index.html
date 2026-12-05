@@ -77,11 +77,22 @@
 
           <!-- PRICE CHECK -->
           <section id="priceTab" class="tab-content">
-            <section class="card">
-              <h2>Price Check</h2>
-              <p class="placeholder-text">
-                Price Check will be available here.
-              </p>
+            <section class="card price-check-card">
+              <div class="price-check-header">
+                <div class="price-check-filters">
+                  <select id="priceCategoryFilter" aria-label="Filter by category"><option value="">All categories</option></select>
+                  <select id="priceVendorFilter" aria-label="Filter by vendor"><option value="">All vendors</option></select>
+                </div>
+                <div class="price-check-barcode-controls">
+                  <input id="priceBarcodeInput" class="price-check-barcode-input" placeholder="Type barcode and press Enter" autocomplete="off">
+                  <div class="price-check-search-actions">
+                    <button type="button" id="priceScanBarcodeBtn" class="primary price-check-scan-btn">Scan Barcode</button>
+                    <button type="button" id="priceClearSearchBtn" class="secondary price-check-clear-btn">Clear Search</button>
+                  </div>
+                </div>
+              </div>
+              <div id="priceCheckList" class="price-check-list"></div>
+              <div id="priceCheckEmpty" class="expiry-empty hidden">No store items match these filters.</div>
             </section>
           </section>
 

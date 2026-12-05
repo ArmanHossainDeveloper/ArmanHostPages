@@ -1413,6 +1413,11 @@
   var storeVirtualBuffer = 8;
   var storeVirtualFrame = 0;
 
+  var priceCategoryFilter = '';
+  var priceVendorFilter = '';
+  var priceBarcodeSearch = '';
+  var priceNeedsRender = true;
+
   function storeRowKey(row, index) {
     if (row) return String(ensureLocalRowId(row));
     return 'row-' + index;
@@ -1578,12 +1583,103 @@
   window.addEventListener('scroll', scheduleStoreWindowRender, { passive: true });
   window.addEventListener('resize', scheduleStoreWindowRender);
 
+  function populatePriceCheckFilters() {
+    var vendorSelect = $('priceVendorFilter');
+    var categorySelect = $('priceCategoryFilter');
+    if (!vendorSelect || !categorySelect) return;
+    var vendors = {}, categories = {};
+    S.rows.forEach(function (row) {
+      var info = storeMasterInfo(row);
+      if (info.vendorId) vendors[info.vendorId] = true;
+      if (info.categoryId) categories[info.categoryId] = true;
+    });
+    var master = S.master && !Array.isArray(S.master) ? S.master : {};
+    var vendorLabels = {}, categoryLabels = {};
+    Object.keys(vendors).forEach(function (id) {
+      var v = master.vendors && master.vendors[id] || [];
+      vendorLabels[id] = [v[0], v[1]].filter(Boolean).join(' — ') || ('Vendor ' + id);
+    });
+    Object.keys(categories).forEach(function (id) {
+      categoryLabels[id] = master.categories && master.categories[id] || ('Category ' + id);
+    });
+    function fill(select, label, values, labels, current) {
+      var ids = Object.keys(values).sort(function (a, b) {
+        return String(labels[a] || a).localeCompare(String(labels[b] || b), undefined,
+          { numeric: true, sensitivity: 'base' });
+      });
+      select.innerHTML = '<option value="">' + label + '</option>' +
+        ids.map(function (id) {
+          return '<option value="' + esc(id) + '">' + esc(labels[id] || id) + '</option>';
+        }).join('');
+      select.value = values[current] ? current : '';
+    }
+    fill(categorySelect, 'All categories', categories, categoryLabels, priceCategoryFilter);
+    fill(vendorSelect, 'All vendors', vendors, vendorLabels, priceVendorFilter);
+    priceCategoryFilter = categorySelect.value;
+    priceVendorFilter = vendorSelect.value;
+  }
+
+  function renderPriceCheck() {
+    if (activeTabId !== 'priceTab') {
+      priceNeedsRender = true;
+      return;
+    }
+    populatePriceCheckFilters();
+    var list = $('priceCheckList');
+    var empty = $('priceCheckEmpty');
+    if (!list || !empty) return;
+    var rows;
+    if (priceBarcodeSearch) {
+      var match = findStoreRowByBarcode(priceBarcodeSearch);
+      rows = match ? [match] : [];
+    } else {
+      rows = S.rows.filter(function (row) {
+        var info = storeMasterInfo(row);
+        return (!priceCategoryFilter || info.categoryId === priceCategoryFilter) &&
+          (!priceVendorFilter || info.vendorId === priceVendorFilter);
+      });
+    }
+    list.innerHTML = rows.map(function (row) {
+      var price = row.p == null || String(row.p).trim() === '' ? '—' : formatPriceValue(row.p);
+      var itemDescription = details(row.b);
+      return '<article class="store-item-card price-check-item">' +
+        '<div class="store-card-row store-card-row-1">' +
+          '<span class="store-card-barcode">' + esc(row.b || '') + '</span>' +
+          '<span class="store-card-price">' + esc(price) + '</span>' +
+        '</div>' +
+        '<div class="store-card-row store-card-row-2">' + esc(itemDescription) + '</div>' +
+        '</article>';
+    }).join('');
+    empty.classList.toggle('hidden', rows.length > 0);
+    empty.textContent = priceBarcodeSearch
+      ? 'No matching item found in My Store.'
+      : 'No store items match these filters.';
+    priceNeedsRender = false;
+  }
+
+  function handlePriceBarcodeLookup(rawCode) {
+    var code = String(rawCode || '').trim();
+    if (!code) return;
+    if ($('priceBarcodeInput')) $('priceBarcodeInput').value = '';
+    var existing = findStoreRowByBarcode(code);
+    if (!existing) {
+      priceBarcodeSearch = '';
+      renderPriceCheck();
+      toast('Barcode not found in My Store', true);
+      return;
+    }
+    priceBarcodeSearch = String(existing.b || code).trim();
+    renderPriceCheck();
+  }
+
   function render() {
     $('whoName').textContent = S.user || '';
     updateUserStatus();
     storeViewDirty = true;
+    priceNeedsRender = true;
     expirySubmissionNeedsRender = true;
     renderStoreWindow();
+    renderPriceCheck();
     counts();
     renderExpiry();
     if (activeTabId === 'expirySubmissionTab') renderExpirySubmission();
@@ -1595,6 +1691,33 @@
     if (a && b) return a + ' - ' + b;
     return a || b;
   }
+
+  ['priceCategoryFilter', 'priceVendorFilter'].forEach(function (id) {
+    $(id).addEventListener('change', function () {
+      if (id === 'priceCategoryFilter') priceCategoryFilter = this.value || '';
+      if (id === 'priceVendorFilter') priceVendorFilter = this.value || '';
+      priceBarcodeSearch = '';
+      priceNeedsRender = true;
+      renderPriceCheck();
+    });
+  });
+
+  $('priceBarcodeInput').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    handlePriceBarcodeLookup(this.value);
+  });
+
+  $('priceClearSearchBtn').addEventListener('click', function () {
+    priceBarcodeSearch = '';
+    if ($('priceBarcodeInput')) $('priceBarcodeInput').value = '';
+    renderPriceCheck();
+  });
+
+  $('priceScanBarcodeBtn').addEventListener('click', function () {
+    activeBarcodeScanHandler = handlePriceBarcodeLookup;
+    startBarcodeScanner();
+  });
 
   $('storeSort').addEventListener('change', function () {
     storeSortMode = this.value || 'barcode-asc';
@@ -1681,6 +1804,7 @@
   var scannerActive = false;
   var barcodeScanBusy = false;
   var barcodeVideo = null;
+  var activeBarcodeScanHandler = handleStoreBarcodeLookup;
 
   async function stopBarcodeScanner() {
     var modal = $('scannerModal');
@@ -1725,7 +1849,8 @@
           var code = String(results[0].rawValue || '').trim();
           if (code) {
             await stopBarcodeScanner();
-            handleStoreBarcodeLookup(code);
+            (activeBarcodeScanHandler || handleStoreBarcodeLookup)(code);
+            activeBarcodeScanHandler = handleStoreBarcodeLookup;
             return;
           }
         }
@@ -1811,6 +1936,7 @@
   }
 
   $('scanBarcodeBtn').addEventListener('click', function () {
+    activeBarcodeScanHandler = handleStoreBarcodeLookup;
     startBarcodeScanner();
   });
 
@@ -2251,6 +2377,8 @@
 
   function switchTab(tabId) {
     activeTabId = tabId;
+    var appView = $('appView');
+    if (appView) appView.classList.toggle('price-check-mode', tabId === 'priceTab');
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.classList.toggle(
         'active',
@@ -2267,6 +2395,7 @@
 
     // Mount/update only the data-heavy view the user has opened.
     if (tabId === 'inventoryTab' && storeNeedsRender) renderStoreWindow();
+    if (tabId === 'priceTab' && priceNeedsRender) renderPriceCheck();
     if (tabId === 'expiryTab' && expiryNeedsRender) renderExpiry();
     if (tabId === 'expirySubmissionTab' && expirySubmissionNeedsRender) renderExpirySubmission();
 

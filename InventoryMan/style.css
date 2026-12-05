@@ -423,6 +423,26 @@
   }
 
 
+
+  /* Price Check: read-only barcode and price workspace */
+  .price-check-header { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+  .price-check-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .price-check-filters label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; }
+  .price-check-filters select { width: 100%; min-width: 0; height: 40px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--fg); font: inherit; font-size: 14px; }
+  .price-check-barcode-controls { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+  .price-check-barcode-input { width: 100%; height: 40px; margin: 0; padding: 0 12px; }
+  .price-check-search-actions { display: flex; width: 100%; gap: 8px; align-items: stretch; }
+  .price-check-scan-btn, .price-check-clear-btn { box-sizing: border-box; height: 40px; margin: 0; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; min-width: 0; }
+  .price-check-scan-btn { flex: 1 1 auto; width: auto; font-weight: 600; }
+  .price-check-clear-btn { flex: 0 0 35%; width: 35%; margin-left: auto; }
+  .price-check-list { display: flex; flex-direction: column; gap: 8px; }
+  .price-check-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+  .price-check-barcode { min-width: 0; overflow-wrap: anywhere; color: var(--accent); font-size: 13px; font-weight: 700; }
+  .price-check-price { flex: 0 0 auto; color: var(--fg); font-size: 14px; font-weight: 700; text-align: right; white-space: nowrap; }
+  @media (min-width: 620px) {
+    .price-check-barcode-controls { flex-direction: column; }
+  }
+
   /* My Store card list */
 
   .store-card-list {
@@ -1567,4 +1587,356 @@
 @media (max-width: 520px) {
   .expiry-submission-toolbar { gap: 10px; }
   .expiry-submission-card { gap: 5px; }
+}
+
+/* Price Check refinement */
+.price-check-filters label { display: contents; }
+.price-check-filters select {
+  min-width: 0;
+  width: 100%;
+}
+.price-check-barcode-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 8px;
+  align-items: stretch;
+}
+.price-check-barcode-input {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+}
+.price-check-scan-btn,
+.price-check-clear-btn {
+  width: 100%;
+  min-width: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+  white-space: nowrap;
+}
+.price-check-item-name {
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 620px) {
+  .price-check-barcode-controls {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) minmax(0, 2fr);
+  }
+  .price-check-barcode-input {
+    grid-column: auto;
+  }
+}
+
+/* Price Check final layout: pinned controls, independently scrolling results */
+#priceTab.active {
+  min-height: 0;
+}
+#priceTab .price-check-card {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 120px);
+  height: calc(100dvh - 120px);
+  min-height: 280px;
+  overflow: hidden;
+}
+#priceTab .price-check-header {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+#priceTab .price-check-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#priceTab .price-check-filters select {
+  width: 100%;
+  min-width: 0;
+}
+#priceTab .price-check-barcode-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 7px;
+  align-items: stretch;
+}
+#priceTab .price-check-barcode-input,
+#priceTab .price-check-scan-btn,
+#priceTab .price-check-clear-btn {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  margin: 0;
+  padding: 0 7px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#priceTab .price-check-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1px 2px 8px 0;
+}
+#priceTab .price-check-item {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 11px 14px;
+  margin-bottom: 8px;
+}
+#priceTab .price-check-item .store-card-row-1 {
+  color: var(--accent);
+  font-weight: 700;
+}
+#priceTab .price-check-item .store-card-row-2 {
+  color: var(--ok);
+  font-weight: 700;
+}
+#priceTab #priceCheckEmpty {
+  flex: 0 0 auto;
+}
+@media (max-width: 600px) {
+  #priceTab .price-check-card {
+    height: calc(100dvh - 76px);
+    min-height: 250px;
+  }
+  #priceTab .price-check-barcode-controls {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 5px;
+  }
+  #priceTab .price-check-barcode-input,
+  #priceTab .price-check-scan-btn,
+  #priceTab .price-check-clear-btn {
+    padding-left: 4px;
+    padding-right: 4px;
+    font-size: 11px;
+  }
+}
+
+
+/* Price Check: stable viewport layout with a pinned toolbar and scrollable results */
+html:has(#appView.price-check-mode),
+body:has(#appView.price-check-mode) {
+  height: 100%;
+  overflow: hidden;
+}
+
+body:has(#appView.price-check-mode) {
+  height: 100dvh;
+}
+
+#appView.price-check-mode {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#appView.price-check-mode .app-shell {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#appView.price-check-mode .sidebar {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#appView.price-check-mode .app-body {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#appView.price-check-mode main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+
+#appView.price-check-mode #priceTab.active {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+#appView.price-check-mode #priceTab .price-check-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 8px 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+#appView.price-check-mode #priceTab .price-check-header {
+  position: static;
+  flex: 0 0 auto;
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+
+#appView.price-check-mode #priceTab .price-check-list {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding: 1px 3px 12px 0;
+}
+
+#appView.price-check-mode #priceTab .price-check-barcode-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+}
+
+#appView.price-check-mode #priceTab .price-check-barcode-input,
+#appView.price-check-mode #priceTab .price-check-scan-btn,
+#appView.price-check-mode #priceTab .price-check-clear-btn {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 42px;
+  min-height: 42px;
+  margin: 0;
+  padding: 0 8px;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1;
+}
+
+#appView.price-check-mode #priceTab .price-check-scan-btn,
+#appView.price-check-mode #priceTab .price-check-clear-btn {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 600px) {
+  #appView.price-check-mode .app-shell {
+    display: block;
+    height: 100%;
+  }
+
+  #appView.price-check-mode .app-body {
+    height: 100%;
+    padding-top: 52px;
+    box-sizing: border-box;
+  }
+
+  #appView.price-check-mode main {
+    height: calc(100% - 52px);
+    padding: 0 10px 6px;
+    box-sizing: border-box;
+  }
+
+  #appView.price-check-mode #priceTab .price-check-card {
+    margin: 6px 0;
+    padding: 10px;
+  }
+
+  #appView.price-check-mode #priceTab .price-check-barcode-controls {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  #appView.price-check-mode #priceTab .price-check-barcode-input,
+  #appView.price-check-mode #priceTab .price-check-scan-btn,
+  #appView.price-check-mode #priceTab .price-check-clear-btn {
+    height: 40px;
+    min-height: 40px;
+    padding: 0 5px;
+    font-size: 11px;
+  }
+}
+
+
+/* Price Check button sizing override: keep both actions inside the available width */
+#priceTab .price-check-barcode-controls,
+#appView.price-check-mode #priceTab .price-check-barcode-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#priceTab .price-check-barcode-input,
+#appView.price-check-mode #priceTab .price-check-barcode-input {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#priceTab .price-check-search-actions,
+#appView.price-check-mode #priceTab .price-check-search-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 35%);
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#priceTab .price-check-search-actions .price-check-scan-btn,
+#priceTab .price-check-search-actions .price-check-clear-btn,
+#appView.price-check-mode #priceTab .price-check-search-actions .price-check-scan-btn,
+#appView.price-check-mode #priceTab .price-check-search-actions .price-check-clear-btn {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding-left: 6px;
+  padding-right: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  justify-content: center;
+}
+
+#priceTab .price-check-search-actions .price-check-clear-btn,
+#appView.price-check-mode #priceTab .price-check-search-actions .price-check-clear-btn {
+  justify-self: end;
 }
