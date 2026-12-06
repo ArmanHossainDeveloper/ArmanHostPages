@@ -720,7 +720,7 @@
       '<div class="cdp-backdrop" data-cdp-close="1"></div>',
       '<div class="cdp-dialog">',
         '<div class="cdp-header">',
-          '<h3 id="cdpTitle" class="cdp-title">Select Day (0–31)</h3>',
+          '<h3 id="cdpTitle" class="cdp-title">Select Day (1–31)</h3>',
           '<button type="button" class="cdp-close" data-cdp-close="1" aria-label="Close date picker">×</button>',
         '</div>',
         '<div id="cdpPreview" class="cdp-preview"></div>',
@@ -771,10 +771,10 @@
       '<span class="cdp-part' + (customPickerState.step === 'year' ? ' active' : '') + '">Year: ' + esc(yLabel) + '</span>';
 
     if (customPickerState.step === 'day') {
-      titleEl.textContent = 'Select Day (0–31)';
+      titleEl.textContent = 'Select Day (1–31)';
       gridEl.className = 'cdp-grid days';
       var dayBtns = [];
-      for (var d = 0; d <= 31; d++) {
+      for (var d = 1; d <= 31; d++) {
         var paddedDay = String(d).padStart(2, '0');
         dayBtns.push('<button type="button" class="cdp-num-btn" data-cdp-value="' + paddedDay + '">' + d + '</button>');
       }
