@@ -1403,7 +1403,7 @@
   var expirySubmissionBuffer = 5;
 
   var storeCardHeightCache = Object.create(null);
-  var storeSortMode = 'barcode-asc';
+  var storeSortMode = '';
   var storeVendorFilter = '';
   var storeCategoryFilter = '';
   var storeReturnabilityFilter = '';
@@ -1482,7 +1482,38 @@
           (!storeCategoryFilter || info.categoryId === storeCategoryFilter) &&
           (!storeReturnabilityFilter || info.returnabilityId === storeReturnabilityFilter);
       });
-    storeDisplayRows.sort(function (a, b) { return storeSortValue(a, b, storeSortMode) || (a.index - b.index); });
+    if (storeSortMode) {
+      storeDisplayRows.sort(function (a, b) {
+        return storeSortValue(a, b, storeSortMode) || (a.index - b.index);
+      });
+    }
+  }
+
+  // Keep the current visual order stable while the underlying inventory changes.
+  // New rows are prepended; edits (including price edits) do not re-sort or re-filter.
+  function syncStoreDisplayRowsWithData() {
+    var currentByKey = Object.create(null);
+    S.rows.forEach(function (row, index) {
+      currentByKey[storeRowKey(row, index)] = { row: row, index: index };
+    });
+
+    var seen = Object.create(null);
+    var kept = [];
+    storeDisplayRows.forEach(function (entry) {
+      var key = storeRowKey(entry.row, entry.index);
+      var current = currentByKey[key];
+      if (current && !seen[key]) {
+        kept.push(current);
+        seen[key] = true;
+      }
+    });
+
+    var added = [];
+    S.rows.forEach(function (row, index) {
+      var key = storeRowKey(row, index);
+      if (!seen[key]) added.push({ row: row, index: index });
+    });
+    storeDisplayRows = added.concat(kept);
   }
 
   function populateStoreFilterOptions() {
@@ -1530,10 +1561,12 @@
     }
     var host = $('rows');
     if (!host) return;
+    populateStoreFilterOptions();
     if (storeViewDirty) {
-      populateStoreFilterOptions();
       buildStoreDisplayRows();
       storeViewDirty = false;
+    } else {
+      syncStoreDisplayRowsWithData();
     }
     if (!storeDisplayRows.length) { host.innerHTML = S.rows.length ? '<div class="expiry-empty">No store items match these filters.</div>' : ''; storeNeedsRender = false; return; }
 
@@ -1677,7 +1710,8 @@
   function render() {
     $('whoName').textContent = S.user || '';
     updateUserStatus();
-    storeViewDirty = true;
+    // Inventory mutations update the visible rows without reapplying the
+    // user's last sort/filter selection. Explicit control changes mark the view dirty.
     priceNeedsRender = true;
     expirySubmissionNeedsRender = true;
     renderStoreWindow();
@@ -2164,7 +2198,7 @@
         var dateHtml = item.dates.map(function (x) {
           var diff = Math.floor((x.date.getTime() - today.getTime()) / 86400000);
           var cls = diff < 0 ? 'expiry-overdue' : 'expiry-soon';
-          var suffix = diff < 0 ? ' (Expired)' : diff === 0 ? ' (Today)' : ' (in ' + diff + 'd)';
+          var suffix = diff < 0 ? ' (Expired)' : diff === 0 ? ' (Today)' : '';
           return '<span class="' + cls + '">' + esc(x.label + suffix) + '</span>';
         }).join('<br>');
         return '<tr><td>' + esc(item.row.b) + '</td><td>' + esc(details(item.row.b)) + '</td><td>' + esc(vendorName(item.row.b)) + '</td><td>' + esc(returnabilityName(item.row.b)) + '</td><td>' + dateHtml + '</td>' +
