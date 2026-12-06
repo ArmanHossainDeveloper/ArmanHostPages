@@ -122,14 +122,18 @@
               <h2>Expiry Monitoring</h2>
               <div class="expiry-controls">
                 <div class="subtabs">
-                  <button class="subtab active" data-expiry="daily">Daily Expiry</button>
-                  <button class="subtab" data-expiry="weekly">Weekly Expiry</button>
-                  <button class="subtab" data-expiry="monthly">Monthly Expiry</button>
-                  <button class="subtab" data-expiry="expired">Expired Items</button>
+                  <button class="subtab active" data-expiry="daily">Daily</button>
+                  <button class="subtab" data-expiry="weekly">Weekly</button>
+                  <button class="subtab" data-expiry="monthly">Monthly</button>
+                  <button class="subtab" data-expiry="long">Long Expiry</button>
+                  <button class="subtab" data-expiry="expired">Expired</button>
                 </div>
                 <div class="expiry-vendor-control">
                   <select id="expiryVendorFilter" class="expiry-vendor-filter">
                     <option value="">All Vendors</option>
+                  </select>
+                  <select id="expiryReturnabilityFilter" class="expiry-vendor-filter">
+                    <option value="">All Returnability</option>
                   </select>
                 </div>
               </div>

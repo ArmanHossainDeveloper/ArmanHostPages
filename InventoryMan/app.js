@@ -2098,6 +2098,7 @@
   -------------------------------- */
   var expiryRange = 'daily';
   var expiryVendorFilter = '';
+  var expiryReturnabilityFilter = '';
 
   function vendorFilterOptions() {
     var select = $('expiryVendorFilter');
@@ -2122,12 +2123,36 @@
     }).join('');
     if (available[String(expiryVendorFilter)]) select.value = String(expiryVendorFilter);
     else { expiryVendorFilter = ''; select.value = ''; }
+
+    var returnSelect = $('expiryReturnabilityFilter');
+    if (returnSelect) {
+      var availableReturnability = {};
+      S.rows.forEach(function (row) {
+        var info = storeMasterInfo(row);
+        if (info.returnabilityId) availableReturnability[info.returnabilityId] = true;
+      });
+      var returnability = S.master && !Array.isArray(S.master) ? (S.master.returnability || {}) : {};
+      var returnIds = Object.keys(availableReturnability).sort(function (a, b) {
+        return String(returnability[a] || a).localeCompare(String(returnability[b] || b), undefined, { numeric: true, sensitivity: 'base' });
+      });
+      returnSelect.innerHTML = '<option value="">All Returnability</option>' + returnIds.map(function (id) {
+        return '<option value="' + esc(id) + '">' + esc(returnability[id] || ('Returnability ' + id)) + '</option>';
+      }).join('');
+      if (availableReturnability[String(expiryReturnabilityFilter)]) returnSelect.value = String(expiryReturnabilityFilter);
+      else { expiryReturnabilityFilter = ''; returnSelect.value = ''; }
+    }
   }
 
   function matchesExpiryVendor(row) {
-    if (!expiryVendorFilter) return true;
-    var m = masterFind(row.b);
-    return !!m && String(m[3]) === String(expiryVendorFilter);
+    if (expiryVendorFilter) {
+      var m = masterFind(row.b);
+      if (!m || String(m[3]) !== String(expiryVendorFilter)) return false;
+    }
+    if (expiryReturnabilityFilter) {
+      var info = storeMasterInfo(row);
+      if (!info.returnabilityId || String(info.returnabilityId) !== String(expiryReturnabilityFilter)) return false;
+    }
+    return true;
   }
 
   function parseExpiryDates(value) {
@@ -2177,14 +2202,19 @@
       return;
     }
 
-    var days = expiryRange === 'daily' ? 2 : expiryRange === 'weekly' ? 7 : 30;
+    // Exclusive expiry windows: Daily (0-2 days), Weekly (3-7),
+    // Monthly (8-30), and Long Expiry (31+). Past-due dates remain in Daily.
     var today = new Date(); today.setHours(0, 0, 0, 0);
     var items = [];
     S.rows.forEach(function (r) {
       if (!matchesExpiryVendor(r)) return;
       var relevant = parseExpiryDates(r.x).filter(function (x) {
         var diff = Math.floor((x.date.getTime() - today.getTime()) / 86400000);
-        return diff <= days;
+        if (expiryRange === 'daily') return diff <= 2;
+        if (expiryRange === 'weekly') return diff > 2 && diff <= 7;
+        if (expiryRange === 'monthly') return diff > 7 && diff <= 30;
+        if (expiryRange === 'long') return diff > 30;
+        return false;
       }).sort(function (a, b) { return a.date - b.date; });
       if (relevant.length) items.push({ row: r, dates: relevant });
     });
@@ -2224,6 +2254,10 @@
 
   $('expiryVendorFilter').addEventListener('change', function () {
     expiryVendorFilter = this.value;
+    renderExpiry();
+  });
+  $('expiryReturnabilityFilter').addEventListener('change', function () {
+    expiryReturnabilityFilter = this.value;
     renderExpiry();
   });
 
