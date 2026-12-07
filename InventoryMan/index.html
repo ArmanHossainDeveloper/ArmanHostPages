@@ -66,13 +66,42 @@
           <!-- SEARCH -->
           <section id="searchTab" class="tab-content active">
             <section class="card">
-              <h2>Search Products</h2>
-              <input
-                id="scan"
-                placeholder="🔍 Scan or type barcode / SKU, then press Enter"
-                autocomplete="off"
-              >
-              <div id="match" class="msg"></div>
+              <div class="store-header-block">
+                <div class="row store-top-row">
+                  <div class="store-heading">
+                    <h2>Found:</h2>
+                    <small id="searchCount">0 items</small>
+                  </div>
+                  <div class="store-view-controls">
+                    <select id="searchSort" class="store-view-select" aria-label="Sort search results">
+                      <option value="barcode-asc">Barcode: Small → Large</option>
+                      <option value="barcode-desc">Barcode: Large → Small</option>
+                      <option value="vendor-asc">Vendor code: Small → Large</option>
+                      <option value="vendor-desc">Vendor code: Large → Small</option>
+                      <option value="category-asc">Category: Small → Large</option>
+                      <option value="category-desc">Category: Large → Small</option>
+                      <option value="price-asc">Price: Low → High</option>
+                      <option value="price-desc">Price: High → Low</option>
+                    </select>
+                    <details class="store-filter-menu">
+                      <summary>Filter</summary>
+                      <div class="store-filter-panel">
+                        <label>Vendor<select id="searchVendorFilter"><option value="">All vendors</option></select></label>
+                        <label>Category<select id="searchCategoryFilter"><option value="">All categories</option></select></label>
+                        <label>Returnability<select id="searchReturnabilityFilter"><option value="">All returnability</option></select></label>
+                        <button type="button" id="searchClearFilters" class="secondary">Clear filters</button>
+                      </div>
+                    </details>
+                  </div>
+                </div>
+                <div class="store-barcode-controls">
+                  <input id="scan" class="store-barcode-input" placeholder="Search or scan barcode / SKU / product name, then press Enter" autocomplete="off">
+                  <button type="button" id="searchScanBarcodeBtn" class="primary store-scan-btn">Scan Barcode</button>
+                  <button type="button" id="searchClearBtn" class="secondary store-scan-btn">Clear Search</button>
+                </div>
+              </div>
+              <div id="searchRows" class="store-card-list"></div>
+              <div id="searchEmpty" class="msg">Enter a barcode, SKU, or product name to search your store.</div>
             </section>
           </section>
 

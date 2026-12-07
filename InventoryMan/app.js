@@ -1425,6 +1425,15 @@
   var storeVirtualBuffer = 8;
   var storeVirtualFrame = 0;
 
+  // Search tab has independent controls and only retains the latest query.
+  var searchQuery = '';
+  var searchSortMode = 'barcode-asc';
+  var searchVendorFilter = '';
+  var searchCategoryFilter = '';
+  var searchReturnabilityFilter = '';
+  var searchResultRows = [];
+
+
   var priceCategoryFilter = '';
   var priceVendorFilter = '';
   var priceBarcodeSearch = '';
@@ -2009,28 +2018,218 @@
 
   /* --------------------------------
      SEARCH TAB
-     Lookup only. Does not add to My Store.
+     Read-only search across the full master product database: numeric terms match exact barcode and SKU; text terms match product names.
   -------------------------------- */
+
+  function searchTextNormalize(value) {
+    return String(value == null ? '' : value).toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+
+  function productNameContains(query, name) {
+    var q = searchTextNormalize(query);
+    var n = searchTextNormalize(name);
+    return !!q && n.indexOf(q) !== -1;
+  }
+
+  function searchIsNumericOnly(query) {
+    return /^\d+$/.test(String(query || '').trim());
+  }
+
+  function searchCatalogEntries() {
+    var storedByBarcode = Object.create(null);
+    S.rows.forEach(function (row) {
+      storedByBarcode[String(row && row.b || '').trim()] = row;
+    });
+
+    return masterProducts().map(function (product, index) {
+      if (!product || product[1] == null || String(product[1]).trim() === '') return null;
+      var barcode = String(product[1]).trim();
+      // Reuse Store data when available; otherwise make a display-only row
+      // backed by the master catalog product.
+      var row = storedByBarcode[barcode] || { b: barcode, p: '', x: '', n: '' };
+      return { row: row, index: index, product: product };
+    }).filter(Boolean);
+  }
+
+  function searchExactIdentifierMatches(entries, query, fieldIndex) {
+    var target = String(query || '').trim();
+    var matches = [];
+    entries.forEach(function (entry) {
+      var value = String(entry.product[fieldIndex] == null ? '' : entry.product[fieldIndex]).trim();
+      if (value === target) matches.push({ row: entry.row, index: entry.index });
+    });
+    return matches;
+  }
+
+  function searchProductNameMatches(entries, query) {
+    var target = String(query || '').trim().toLocaleLowerCase();
+    if (!target) return [];
+    var matches = [];
+    entries.forEach(function (entry) {
+      var name = String(entry.product[2] == null ? '' : entry.product[2]).toLocaleLowerCase();
+      if (name.indexOf(target) !== -1) {
+        matches.push({ row: entry.row, index: entry.index });
+      }
+    });
+    return matches;
+  }
+
+  function searchPassesFilters(row) {
+    var info = storeMasterInfo(row);
+    return (!searchVendorFilter || info.vendorId === searchVendorFilter) &&
+      (!searchCategoryFilter || info.categoryId === searchCategoryFilter) &&
+      (!searchReturnabilityFilter || info.returnabilityId === searchReturnabilityFilter);
+  }
+
+  function populateSearchFilters() {
+    var vendors = {}, categories = {}, returns = {};
+    searchCatalogEntries().forEach(function (entry) {
+      var info = storeMasterInfo(entry.row);
+      if (info.vendorId) vendors[info.vendorId] = true;
+      if (info.categoryId) categories[info.categoryId] = true;
+      if (info.returnabilityId) returns[info.returnabilityId] = true;
+    });
+    var master = S.master && !Array.isArray(S.master) ? S.master : {};
+    var vendorLabels = {}, categoryLabels = {}, returnLabels = {};
+    Object.keys(vendors).forEach(function (id) {
+      var v = master.vendors && master.vendors[id] || [];
+      vendorLabels[id] = [v[0], v[1]].filter(Boolean).join(' — ') || ('Vendor ' + id);
+    });
+    Object.keys(categories).forEach(function (id) {
+      categoryLabels[id] = master.categories && master.categories[id] || ('Category ' + id);
+    });
+    Object.keys(returns).forEach(function (id) {
+      returnLabels[id] = master.returnability && master.returnability[id] || id;
+    });
+    function fill(id, label, values, labels, current) {
+      var select = $(id);
+      var ids = Object.keys(values).sort(function (a, b) {
+        return String(labels[a] || a).localeCompare(String(labels[b] || b), undefined, { numeric: true, sensitivity: 'base' });
+      });
+      select.innerHTML = '<option value="">' + label + '</option>' +
+        ids.map(function (key) { return '<option value="' + esc(key) + '">' + esc(labels[key] || key) + '</option>'; }).join('');
+      select.value = values[current] ? current : '';
+    }
+    fill('searchVendorFilter', 'All vendors', vendors, vendorLabels, searchVendorFilter);
+    fill('searchCategoryFilter', 'All categories', categories, categoryLabels, searchCategoryFilter);
+    fill('searchReturnabilityFilter', 'All returnability', returns, returnLabels, searchReturnabilityFilter);
+  }
+
+  function renderSearchResults() {
+    var host = $('searchRows');
+    if (!host) return;
+    populateSearchFilters();
+    var rows = searchResultRows.filter(function (entry) { return searchPassesFilters(entry.row); });
+    if (searchSortMode) rows.sort(function (a, b) {
+      return storeSortValue(a, b, searchSortMode) || (a.index - b.index);
+    });
+    $('searchCount').textContent = rows.length + ' items';
+    if (!searchQuery) {
+      host.innerHTML = '';
+      $('searchEmpty').textContent = 'Enter a barcode, SKU, or product name to search the product database.';
+      $('searchEmpty').classList.remove('hidden');
+      return;
+    }
+    if (!rows.length) {
+      host.innerHTML = '';
+      $('searchEmpty').textContent = 'No matching products found in the database.';
+      $('searchEmpty').classList.remove('hidden');
+      return;
+    }
+    $('searchEmpty').classList.add('hidden');
+    host.innerHTML = rows.map(function (entry) {
+      return storeCardMarkup(entry.row, entry.index);
+    }).join('');
+  }
+
+  function runStoreSearch(query) {
+    searchQuery = String(query || '').trim();
+    searchResultRows = [];
+    $('searchRows').innerHTML = '';
+
+    if (!searchQuery) {
+      renderSearchResults();
+      return;
+    }
+
+    var catalogEntries = searchCatalogEntries();
+
+    if (searchIsNumericOnly(searchQuery)) {
+      // Search the full master database. Include exact barcode matches first,
+      // then also include exact SKU matches (without partial identifier hits).
+      var barcodeMatches = searchExactIdentifierMatches(catalogEntries, searchQuery, 1);
+      var skuMatches = searchExactIdentifierMatches(catalogEntries, searchQuery, 0);
+      var includedIndexes = Object.create(null);
+      searchResultRows = barcodeMatches.slice();
+      barcodeMatches.forEach(function (entry) { includedIndexes[entry.index] = true; });
+      skuMatches.forEach(function (entry) {
+        if (!includedIndexes[entry.index]) {
+          searchResultRows.push(entry);
+          includedIndexes[entry.index] = true;
+        }
+      });
+    } else {
+      // Text queries search product names only across the full master database.
+      searchResultRows = searchProductNameMatches(catalogEntries, searchQuery);
+    }
+
+    renderSearchResults();
+  }
 
   $('scan').addEventListener('keydown', function (e) {
     if (e.key !== 'Enter') return;
-
-    var code = this.value.trim();
-
-    if (!code) return;
-
-    var m = masterFind(code);
-
-    if (m) {
-      $('match').textContent =
-        'Found: ' + m[0] + ' – ' + m[2];
-    } else {
-      $('match').textContent =
-        'Barcode not found in master database.';
-    }
-
-    this.value = '';
+    e.preventDefault();
+    runStoreSearch(this.value);
   });
+  $('scan').addEventListener('input', function () {
+    searchQuery = '';
+    searchResultRows = [];
+    $('searchRows').innerHTML = '';
+    $('searchCount').textContent = '0 items';
+    $('searchEmpty').textContent = 'Press Enter to search your store.';
+    $('searchEmpty').classList.remove('hidden');
+  });
+  $('searchScanBarcodeBtn').addEventListener('click', function () {
+    activeBarcodeScanHandler = function (code) {
+      $('scan').value = code;
+      runStoreSearch(code);
+      activeBarcodeScanHandler = handleStoreBarcodeLookup;
+    };
+    startBarcodeScanner();
+  });
+  $('searchClearBtn').addEventListener('click', function () {
+    $('scan').value = '';
+    searchQuery = '';
+    searchResultRows = [];
+    searchVendorFilter = searchCategoryFilter = searchReturnabilityFilter = '';
+    searchSortMode = 'barcode-asc';
+    $('searchSort').value = searchSortMode;
+    $('searchVendorFilter').value = '';
+    $('searchCategoryFilter').value = '';
+    $('searchReturnabilityFilter').value = '';
+    renderSearchResults();
+    $('scan').focus();
+  });
+  $('searchSort').addEventListener('change', function () {
+    searchSortMode = this.value || 'barcode-asc';
+    renderSearchResults();
+  });
+  ['searchVendorFilter', 'searchCategoryFilter', 'searchReturnabilityFilter'].forEach(function (id) {
+    $(id).addEventListener('change', function () {
+      if (id === 'searchVendorFilter') searchVendorFilter = this.value;
+      if (id === 'searchCategoryFilter') searchCategoryFilter = this.value;
+      if (id === 'searchReturnabilityFilter') searchReturnabilityFilter = this.value;
+      renderSearchResults();
+    });
+  });
+  $('searchClearFilters').addEventListener('click', function () {
+    searchVendorFilter = searchCategoryFilter = searchReturnabilityFilter = '';
+    renderSearchResults();
+  });
+
+  // No click handler is attached to search result cards: they are read-only.
 
   /* --------------------------------
      UPDATE DB
@@ -2578,6 +2777,7 @@
     if (appView) {
       appView.classList.toggle('price-check-mode', tabId === 'priceTab');
       appView.classList.toggle('my-store-mode', tabId === 'inventoryTab');
+      appView.classList.toggle('search-results-mode', tabId === 'searchTab');
       appView.classList.toggle('expiry-submission-mode', tabId === 'expirySubmissionTab');
     }
     document.querySelectorAll('.tab').forEach(function (tab) {

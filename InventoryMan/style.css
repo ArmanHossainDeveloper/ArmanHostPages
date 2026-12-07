@@ -2351,3 +2351,99 @@ body:has(#appView.expiry-submission-mode) { height: 100dvh; }
   font-size: 12px;
   line-height: 16px;
 }
+
+
+/* Search results mirror My Store's fixed header and independently scrolling list. */
+#appView.search-results-mode,
+html:has(#appView.search-results-mode),
+body:has(#appView.search-results-mode) {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+body:has(#appView.search-results-mode) { height: 100dvh; }
+#appView.search-results-mode { height: 100dvh; min-height: 0; overflow: hidden; }
+#appView.search-results-mode .app-shell,
+#appView.search-results-mode .app-body {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.search-results-mode main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+#appView.search-results-mode #searchTab.active {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.search-results-mode #searchTab > .card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 8px auto;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+#appView.search-results-mode #searchTab .store-header-block {
+  position: static;
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+  box-sizing: border-box;
+  z-index: 2;
+}
+#appView.search-results-mode #searchRows.store-card-list {
+  display: block;
+  flex: 1 1 0;
+  min-height: 0;
+  height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  padding: 1px 3px 12px 0;
+}
+#appView.search-results-mode #searchTab .store-barcode-controls,
+#appView.search-results-mode #searchTab .store-top-row,
+#appView.search-results-mode #searchTab .store-view-controls {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#searchTab .store-item-card { cursor: default; }
+#searchTab .store-item-card:hover { border-color: var(--line); }
+@media (max-width: 600px) {
+  #appView.search-results-mode .app-shell { display: block; height: 100%; }
+  #appView.search-results-mode .app-body {
+    height: 100%;
+    padding-top: 52px;
+    box-sizing: border-box;
+  }
+  #appView.search-results-mode main {
+    height: calc(100% - 52px);
+    padding: 0 10px 6px;
+    box-sizing: border-box;
+  }
+  #appView.search-results-mode #searchTab > .card {
+    margin: 6px 0;
+    padding: 10px;
+  }
+}
