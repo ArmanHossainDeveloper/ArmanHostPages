@@ -610,6 +610,18 @@
     if (idx > 0) {
       S.rows.splice(idx, 1);
       S.rows.unshift(r);
+
+      // Keep the currently displayed Store order in sync as well. The Store
+      // list is cached/virtualized, so changing S.rows alone would otherwise
+      // leave an existing item in its old visual position.
+      var displayIndex = storeDisplayRows.findIndex(function (entry) {
+        return entry.row === r;
+      });
+      if (displayIndex > 0) {
+        storeDisplayRows.splice(displayIndex, 1);
+        storeDisplayRows.unshift({ row: r, index: 0 });
+      }
+
       persist();
       render();
     }
