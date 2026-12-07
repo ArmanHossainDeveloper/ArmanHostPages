@@ -611,23 +611,21 @@
       S.rows.splice(idx, 1);
       S.rows.unshift(r);
 
-      // Keep the currently displayed Store order in sync as well. The Store
-      // list is cached/virtualized, so changing S.rows alone would otherwise
-      // leave an existing item in its old visual position.
-      var displayIndex = storeDisplayRows.findIndex(function (entry) {
-        return entry.row === r;
-      });
-      if (displayIndex > 0) {
-        storeDisplayRows.splice(displayIndex, 1);
-        storeDisplayRows.unshift({ row: r, index: 0 });
-      }
-
+      // Rebuild the Store view from S.rows so active filters are respected
+      // after the underlying inventory order changes.
+      storeViewDirty = true;
+      storeHeightPrefixCache = null;
       persist();
       render();
     }
   }
   function counts() {
-    $('storeCount').textContent = S.rows.length + ' items';
+    // storeDisplayRows is the exact data source rendered by My Store.
+    // When its view is current, report the filtered count rather than the
+    // total inventory count. Fall back to the source count while a rebuild
+    // is pending (render() rebuilds the view before calling counts()).
+    var visibleStoreCount = storeViewDirty ? S.rows.length : storeDisplayRows.length;
+    $('storeCount').textContent = visibleStoreCount + ' items';
     $('empty').classList.toggle('hidden', S.rows.length > 0);
   }
 
@@ -1421,6 +1419,11 @@
   var storeReturnabilityFilter = '';
   var storeDisplayRows = [];
   var storeViewDirty = true;
+  var storeFilterOptionsDirty = true;
+  var storeHeightPrefixCache = null;
+  var storeWindowContentDirty = true;
+  var storeRenderedStart = -1;
+  var storeRenderedEnd = -1;
   var storeEstimatedCardHeight = 112;
   var storeVirtualBuffer = 8;
   var storeVirtualFrame = 0;
@@ -1467,12 +1470,14 @@
   }
 
   function storeHeightPrefix() {
+    if (storeHeightPrefixCache) return storeHeightPrefixCache;
     var prefix = new Array(storeDisplayRows.length + 1);
     prefix[0] = 0;
     for (var i = 0; i < storeDisplayRows.length; i++) {
       var entry = storeDisplayRows[i];
       prefix[i + 1] = prefix[i] + (storeCardHeightCache[storeRowKey(entry.row, entry.index)] || storeEstimatedCardHeight) + 8;
     }
+    storeHeightPrefixCache = prefix;
     return prefix;
   }
 
@@ -1488,53 +1493,40 @@
   function storeSortValue(a, b, mode) {
     var av, bv;
     if (mode.indexOf('barcode') === 0) { av = a.row.b || ''; bv = b.row.b || ''; }
-    else if (mode.indexOf('vendor') === 0) { av = storeMasterInfo(a.row).vendorId; bv = storeMasterInfo(b.row).vendorId; }
-    else if (mode.indexOf('category') === 0) { av = storeMasterInfo(a.row).categoryId; bv = storeMasterInfo(b.row).categoryId; }
-    else { av = Number(a.row.p) || 0; bv = Number(b.row.p) || 0; }
+    else if (mode.indexOf('vendor') === 0) { av = a.info.vendorId; bv = b.info.vendorId; }
+    else if (mode.indexOf('category') === 0) { av = a.info.categoryId; bv = b.info.categoryId; }
+    else { av = a.price; bv = b.price; }
     var cmp = mode.indexOf('price') === 0 ? av - bv : String(av).localeCompare(String(bv), undefined, { numeric: true, sensitivity: 'base' });
     return mode.endsWith('desc') ? -cmp : cmp;
   }
 
+  // This predicate is the single source of truth for My Store filtering.
+  // Both initial list construction and live synchronization must use it.
+  function storeRowMatchesFilters(row) {
+    var info = storeMasterInfo(row);
+    return (!storeVendorFilter || info.vendorId === storeVendorFilter) &&
+      (!storeCategoryFilter || info.categoryId === storeCategoryFilter) &&
+      (!storeReturnabilityFilter || info.returnabilityId === storeReturnabilityFilter);
+  }
+
   function buildStoreDisplayRows() {
-    storeDisplayRows = S.rows.map(function (row, index) { return { row: row, index: index }; })
-      .filter(function (entry) {
-        var info = storeMasterInfo(entry.row);
-        return (!storeVendorFilter || info.vendorId === storeVendorFilter) &&
-          (!storeCategoryFilter || info.categoryId === storeCategoryFilter) &&
-          (!storeReturnabilityFilter || info.returnabilityId === storeReturnabilityFilter);
-      });
+    var next = [];
+    for (var i = 0; i < S.rows.length; i++) {
+      var row = S.rows[i];
+      var info = storeMasterInfo(row);
+      if ((storeVendorFilter && info.vendorId !== storeVendorFilter) ||
+          (storeCategoryFilter && info.categoryId !== storeCategoryFilter) ||
+          (storeReturnabilityFilter && info.returnabilityId !== storeReturnabilityFilter)) continue;
+      next.push({ row: row, index: i, info: info, price: Number(row.p) || 0 });
+    }
     if (storeSortMode) {
-      storeDisplayRows.sort(function (a, b) {
+      next.sort(function (a, b) {
         return storeSortValue(a, b, storeSortMode) || (a.index - b.index);
       });
     }
-  }
-
-  // Keep the current visual order stable while the underlying inventory changes.
-  // New rows are prepended; edits (including price edits) do not re-sort or re-filter.
-  function syncStoreDisplayRowsWithData() {
-    var currentByKey = Object.create(null);
-    S.rows.forEach(function (row, index) {
-      currentByKey[storeRowKey(row, index)] = { row: row, index: index };
-    });
-
-    var seen = Object.create(null);
-    var kept = [];
-    storeDisplayRows.forEach(function (entry) {
-      var key = storeRowKey(entry.row, entry.index);
-      var current = currentByKey[key];
-      if (current && !seen[key]) {
-        kept.push(current);
-        seen[key] = true;
-      }
-    });
-
-    var added = [];
-    S.rows.forEach(function (row, index) {
-      var key = storeRowKey(row, index);
-      if (!seen[key]) added.push({ row: row, index: index });
-    });
-    storeDisplayRows = added.concat(kept);
+    storeDisplayRows = next;
+    storeHeightPrefixCache = null;
+    storeWindowContentDirty = true;
   }
 
   function populateStoreFilterOptions() {
@@ -1582,14 +1574,23 @@
     }
     var host = $('rows');
     if (!host) return;
-    populateStoreFilterOptions();
+    if (storeFilterOptionsDirty) {
+      populateStoreFilterOptions();
+      storeFilterOptionsDirty = false;
+    }
     if (storeViewDirty) {
       buildStoreDisplayRows();
       storeViewDirty = false;
-    } else {
-      syncStoreDisplayRowsWithData();
     }
-    if (!storeDisplayRows.length) { host.innerHTML = S.rows.length ? '<div class="expiry-empty">No store items match these filters.</div>' : ''; storeNeedsRender = false; return; }
+    if (!storeDisplayRows.length) {
+      var emptyMarkup = S.rows.length ? '<div class="expiry-empty">No store items match these filters.</div>' : '';
+      if (storeWindowContentDirty || storeRenderedStart !== 0 || host.innerHTML !== emptyMarkup) host.innerHTML = emptyMarkup;
+      storeRenderedStart = 0;
+      storeRenderedEnd = 0;
+      storeWindowContentDirty = false;
+      storeNeedsRender = false;
+      return;
+    }
 
     var prefix = storeHeightPrefix();
     // The My Store list owns its scroll area, so virtualize against its local scrollTop.
@@ -1598,6 +1599,12 @@
     var start = Math.max(0, storeIndexAtOffset(prefix, viewportTop) - storeVirtualBuffer);
     var end = Math.min(storeDisplayRows.length, storeIndexAtOffset(prefix, viewportBottom) + storeVirtualBuffer + 1);
 
+    // Scrolling within the already-mounted virtual window needs no DOM work.
+    if (!storeWindowContentDirty && start === storeRenderedStart && end === storeRenderedEnd) {
+      storeNeedsRender = false;
+      return;
+    }
+
     var html = '<div class="store-virtual-spacer" aria-hidden="true" style="height:' + prefix[start] + 'px"></div>';
     for (var i = start; i < end; i++) {
       var entry = storeDisplayRows[i];
@@ -1605,6 +1612,9 @@
     }
     html += '<div class="store-virtual-spacer" aria-hidden="true" style="height:' + Math.max(0, prefix[storeDisplayRows.length] - prefix[end]) + 'px"></div>';
     host.innerHTML = html;
+    storeRenderedStart = start;
+    storeRenderedEnd = end;
+    storeWindowContentDirty = false;
 
     // Measure actual card heights so long notes / wrapped text remain accurately scrollable.
     var cards = host.querySelectorAll('.store-item-card');
@@ -1618,6 +1628,7 @@
       }
     });
     if (changed) {
+      storeHeightPrefixCache = null;
       var measuredPrefix = storeHeightPrefix();
       var spacers = host.querySelectorAll('.store-virtual-spacer');
       if (spacers[0]) spacers[0].style.height = measuredPrefix[start] + 'px';
@@ -1731,8 +1742,11 @@
   function render() {
     $('whoName').textContent = S.user || '';
     updateUserStatus();
-    // Inventory mutations update the visible rows without reapplying the
-    // user's last sort/filter selection. Explicit control changes mark the view dirty.
+    // render() follows inventory mutations: rebuild the filtered view once here,
+    // never from the scroll handler. Scroll frames only render the cached window.
+    storeViewDirty = true;
+    storeFilterOptionsDirty = true;
+    storeNeedsRender = true;
     priceNeedsRender = true;
     expirySubmissionNeedsRender = true;
     renderStoreWindow();
@@ -1779,6 +1793,7 @@
   $('storeSort').addEventListener('change', function () {
     storeSortMode = this.value || 'barcode-asc';
     storeViewDirty = true;
+    storeHeightPrefixCache = null;
     storeCardHeightCache = Object.create(null);
     storeNeedsRender = true;
     renderStoreWindow();
@@ -1792,13 +1807,16 @@
       storeCardHeightCache = Object.create(null);
       storeNeedsRender = true;
       renderStoreWindow();
+      counts();
     });
   });
   $('storeClearFilters').addEventListener('click', function () {
     storeVendorFilter = storeCategoryFilter = storeReturnabilityFilter = '';
     storeViewDirty = true;
+    storeHeightPrefixCache = null;
     storeNeedsRender = true;
     renderStoreWindow();
+    counts();
   });
 
   $('rows').addEventListener('click', function (e) {
