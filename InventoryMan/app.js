@@ -2836,6 +2836,8 @@
     if (!select) return;
     var ids = Object.create(null);
     S.rows.forEach(function (row) {
+      // Only products with at least one valid expiry date belong in this tab.
+      if (!expirySubmissionLatestDate(row)) return;
       var id = expirySubmissionCategoryId(row);
       if (id) ids[id] = true;
     });
@@ -2857,6 +2859,8 @@
     }
     populateExpirySubmissionCategories();
     expirySubmissionRows = S.rows.filter(function (row) {
+      // Exclude products with no valid expiry date before applying category.
+      if (!expirySubmissionLatestDate(row)) return false;
       return !expirySubmissionCategory || expirySubmissionCategoryId(row) === expirySubmissionCategory;
     });
     $('expirySubmissionCount').textContent = String(expirySubmissionRows.length);
@@ -2908,15 +2912,14 @@
         expirySubmissionLatestDate(row)
       ];
     });
-    var json = JSON.stringify(exportRows);
+    var json = 'javascript: SascoExpirySubmission2dArray = ' + JSON.stringify(exportRows);
 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(json);
       } else {
         var textarea = document.createElement('textarea');
-        textarea.value = "javascript: SascoExpirySubmission2dArray = ";      
-		textarea.value += json;
+        textarea.value = json;
         textarea.setAttribute('readonly', '');
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
