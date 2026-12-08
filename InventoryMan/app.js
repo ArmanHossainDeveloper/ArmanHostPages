@@ -542,17 +542,33 @@
     return S.master && Array.isArray(S.master.products) ? S.master.products : [];
   }
 
+  // Shared O(1) master lookup. The map is rebuilt only when the products
+  // array is replaced (for example, after Refresh DB), never per row/render.
+  var masterLookupProductsRef = null;
+  var masterLookupByCode = Object.create(null);
+
+  function ensureMasterLookup() {
+    var products = masterProducts();
+    if (masterLookupProductsRef === products) return;
+
+    var lookup = Object.create(null);
+    products.forEach(function (product) {
+      if (!product) return;
+      var skuCode = String(product[0] == null ? '' : product[0]).trim().toLowerCase();
+      var barcode = String(product[1] == null ? '' : product[1]).trim().toLowerCase();
+      if (skuCode && !lookup[skuCode]) lookup[skuCode] = product;
+      if (barcode && !lookup[barcode]) lookup[barcode] = product;
+    });
+
+    masterLookupByCode = lookup;
+    masterLookupProductsRef = products;
+  }
+
   function masterFind(code) {
     code = String(code || '').trim().toLowerCase();
-
     if (!code) return null;
-
-    return masterProducts().find(function (m) {
-      return (
-        String(m[0]).toLowerCase() === code ||
-        String(m[1]).toLowerCase() === code
-      );
-    }) || null;
+    ensureMasterLookup();
+    return masterLookupByCode[code] || null;
   }
 
   function productInfo(b) {
@@ -610,6 +626,7 @@
     if (idx > 0) {
       S.rows.splice(idx, 1);
       S.rows.unshift(r);
+      searchRowsRef = null;
 
       // Rebuild the Store view from S.rows so active filters are respected
       // after the underlying inventory order changes.
@@ -1246,6 +1263,7 @@
     var serverBarcode = r._serverBarcode || r.sb || null;
 
     S.rows.splice(i, 1);
+    searchRowsRef = null;
     persist();
     closeItemModal();
     render();
@@ -1291,12 +1309,16 @@
     if (r._serverBarcode === undefined) r._serverBarcode = r.sb || null;
 
     r.b = barcode;
+    searchRowsRef = null;
     r.p = price;
     r.n = notes;
     r.x = expiry;
     r.editing = false;
 
-    if (S.rows.indexOf(r) === -1) S.rows.unshift(r);
+    if (S.rows.indexOf(r) === -1) {
+      S.rows.unshift(r);
+      searchRowsRef = null;
+    }
 
     syncQueue = syncQueue.filter(function (item) {
       return !(item.localId === r._localId && item.status === 'failed');
@@ -1430,6 +1452,7 @@
 
   // Search tab has independent controls and only retains the latest query.
   var searchQuery = '';
+  var searchDimension = 'barcode';
   var searchSortMode = 'barcode-asc';
   var searchVendorFilter = '';
   var searchCategoryFilter = '';
@@ -2071,37 +2094,94 @@
     }).filter(Boolean);
   }
 
-  function searchExactIdentifierMatches(entries, query, fieldIndex) {
-    var target = String(query || '').trim();
-    var matches = [];
-    entries.forEach(function (entry) {
-      var value = String(entry.product[fieldIndex] == null ? '' : entry.product[fieldIndex]).trim();
-      if (value === target) matches.push({ row: entry.row, index: entry.index });
+  // Build searchable indexes once per master-products array. Barcode and SKU
+  // searches then use direct lookups instead of scanning every product on each
+  // Enter press. Product-name search reuses pre-normalized names.
+  var searchIndexProductsRef = null;
+  var searchBarcodeIndex = Object.create(null);
+  var searchSkuIndex = Object.create(null);
+  var searchNameIndex = [];
+  var searchRowsRef = null;
+  var searchRowsByBarcode = Object.create(null);
+
+  function ensureSearchRowMap() {
+    if (searchRowsRef === S.rows) return;
+    searchRowsRef = S.rows;
+    searchRowsByBarcode = Object.create(null);
+    S.rows.forEach(function (row) {
+      var code = String(row && row.b || '').trim();
+      if (code) searchRowsByBarcode[code] = row;
     });
-    return matches;
   }
 
-  function searchProductNameMatches(entries, query) {
-    var target = String(query || '').trim().toLocaleLowerCase();
-    if (!target) return [];
+  function ensureSearchIndexes() {
+    var products = masterProducts();
+    if (searchIndexProductsRef === products) return;
+    searchIndexProductsRef = products;
+    searchBarcodeIndex = Object.create(null);
+    searchSkuIndex = Object.create(null);
+    searchNameIndex = [];
+    products.forEach(function (product, index) {
+      if (!product || product[1] == null || String(product[1]).trim() === '') return;
+      var entry = { product: product, index: index };
+      var barcode = String(product[1]).trim();
+      var skuValue = String(product[0] == null ? '' : product[0]).trim();
+      if (barcode) (searchBarcodeIndex[barcode] || (searchBarcodeIndex[barcode] = [])).push(entry);
+      if (skuValue) (searchSkuIndex[skuValue] || (searchSkuIndex[skuValue] = [])).push(entry);
+      var normalizedName = searchTextNormalize(product[2]);
+      if (normalizedName) searchNameIndex.push({ entry: entry, name: normalizedName });
+    });
+  }
+
+  function searchIndexedRows(query, dimension) {
+    ensureSearchIndexes();
+    var target = String(query || '').trim();
     var matches = [];
-    entries.forEach(function (entry) {
-      var name = String(entry.product[2] == null ? '' : entry.product[2]).toLocaleLowerCase();
-      if (name.indexOf(target) !== -1) {
-        matches.push({ row: entry.row, index: entry.index });
+    var index = dimension === 'barcode' ? searchBarcodeIndex :
+      (dimension === 'sku' ? searchSkuIndex : null);
+
+    if (index) {
+      var found = index[target] || [];
+      ensureSearchRowMap();
+      found.forEach(function (item) {
+        var barcode = String(item.product[1]).trim();
+        var row = searchRowsByBarcode[barcode] || { b: barcode, p: '', x: '', n: '' };
+        var info = storeMasterInfo(row);
+        matches.push({ row: row, index: item.index, info: info, price: Number(row.p) || 0 });
+      });
+      return matches;
+    }
+
+    var normalizedQuery = searchTextNormalize(target);
+    if (!normalizedQuery) return matches;
+    ensureSearchRowMap();
+    searchNameIndex.forEach(function (item) {
+      if (item.name.indexOf(normalizedQuery) !== -1) {
+        var barcode = String(item.entry.product[1]).trim();
+        var row = searchRowsByBarcode[barcode] || { b: barcode, p: '', x: '', n: '' };
+        var info = storeMasterInfo(row);
+        matches.push({ row: row, index: item.entry.index, info: info, price: Number(row.p) || 0 });
       }
     });
     return matches;
   }
 
-  function searchPassesFilters(row) {
-    var info = storeMasterInfo(row);
+  function searchPassesFilters(entry) {
+    var info = entry.info;
     return (!searchVendorFilter || info.vendorId === searchVendorFilter) &&
       (!searchCategoryFilter || info.categoryId === searchCategoryFilter) &&
       (!searchReturnabilityFilter || info.returnabilityId === searchReturnabilityFilter);
   }
 
+  // Filter choices depend on the master catalog, not on the current query.
+  // Cache the generated option lists instead of rebuilding them on each render.
+  var searchFilterMasterRef = null;
+
   function populateSearchFilters() {
+    var masterRef = S.master;
+    if (searchFilterMasterRef === masterRef) return;
+    searchFilterMasterRef = masterRef;
+
     var vendors = {}, categories = {}, returns = {};
     searchCatalogEntries().forEach(function (entry) {
       var info = storeMasterInfo(entry.row);
@@ -2121,25 +2201,25 @@
     Object.keys(returns).forEach(function (id) {
       returnLabels[id] = master.returnability && master.returnability[id] || id;
     });
-    function fill(id, label, values, labels, current) {
+    var searchFilterCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    function fill(id, label, values, labels) {
       var select = $(id);
       var ids = Object.keys(values).sort(function (a, b) {
-        return String(labels[a] || a).localeCompare(String(labels[b] || b), undefined, { numeric: true, sensitivity: 'base' });
+        return searchFilterCollator.compare(String(labels[a] || a), String(labels[b] || b));
       });
-      select.innerHTML = '<option value="">' + label + '</option>' +
+      select.innerHTML = '<option value="">'+ label +'</option>' +
         ids.map(function (key) { return '<option value="' + esc(key) + '">' + esc(labels[key] || key) + '</option>'; }).join('');
-      select.value = values[current] ? current : '';
     }
-    fill('searchVendorFilter', 'All vendors', vendors, vendorLabels, searchVendorFilter);
-    fill('searchCategoryFilter', 'All categories', categories, categoryLabels, searchCategoryFilter);
-    fill('searchReturnabilityFilter', 'All returnability', returns, returnLabels, searchReturnabilityFilter);
+    fill('searchVendorFilter', 'All vendors', vendors, vendorLabels);
+    fill('searchCategoryFilter', 'All categories', categories, categoryLabels);
+    fill('searchReturnabilityFilter', 'All returnability', returns, returnLabels);
   }
 
   function renderSearchResults() {
     var host = $('searchRows');
     if (!host) return;
     populateSearchFilters();
-    var rows = searchResultRows.filter(function (entry) { return searchPassesFilters(entry.row); });
+    var rows = searchResultRows.filter(searchPassesFilters);
     if (searchSortMode) rows.sort(function (a, b) {
       return storeSortValue(a, b, searchSortMode) || (a.index - b.index);
     });
@@ -2172,34 +2252,27 @@
       return;
     }
 
-    var catalogEntries = searchCatalogEntries();
-
-    if (searchIsNumericOnly(searchQuery)) {
-      // Search the full master database. Include exact barcode matches first,
-      // then also include exact SKU matches (without partial identifier hits).
-      var barcodeMatches = searchExactIdentifierMatches(catalogEntries, searchQuery, 1);
-      var skuMatches = searchExactIdentifierMatches(catalogEntries, searchQuery, 0);
-      var includedIndexes = Object.create(null);
-      searchResultRows = barcodeMatches.slice();
-      barcodeMatches.forEach(function (entry) { includedIndexes[entry.index] = true; });
-      skuMatches.forEach(function (entry) {
-        if (!includedIndexes[entry.index]) {
-          searchResultRows.push(entry);
-          includedIndexes[entry.index] = true;
-        }
-      });
-    } else {
-      // Text queries search product names only across the full master database.
-      searchResultRows = searchProductNameMatches(catalogEntries, searchQuery);
-    }
-
+    // Only inspect the selected field: barcode, SKU, or product name.
+    searchResultRows = searchIndexedRows(searchQuery, searchDimension);
     renderSearchResults();
   }
+
+  // Select the existing query whenever the search field receives focus so
+  // the next scan or typed query can replace it immediately.
+  $('scan').addEventListener('focus', function () {
+    this.select();
+  });
 
   $('scan').addEventListener('keydown', function (e) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     runStoreSearch(this.value);
+
+    // Keep the query selected after confirmation. On touch-first devices,
+    // blur the field as well so the mobile soft keyboard closes.
+    this.select();
+    var isTouchDevice = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    if (isTouchDevice) this.blur();
   });
   $('scan').addEventListener('input', function () {
     searchQuery = '';
@@ -2209,26 +2282,23 @@
     $('searchEmpty').textContent = 'Press Enter to search your store.';
     $('searchEmpty').classList.remove('hidden');
   });
+  Array.prototype.forEach.call(document.querySelectorAll('input[name="searchDimension"]'), function (radio) {
+    radio.addEventListener('change', function () {
+      if (!this.checked) return;
+      searchDimension = this.value;
+      if ($('scan').value.trim()) runStoreSearch($('scan').value);
+    });
+  });
   $('searchScanBarcodeBtn').addEventListener('click', function () {
+    searchDimension = 'barcode';
+    var barcodeRadio = document.querySelector('input[name="searchDimension"][value="barcode"]');
+    if (barcodeRadio) barcodeRadio.checked = true;
     activeBarcodeScanHandler = function (code) {
       $('scan').value = code;
       runStoreSearch(code);
       activeBarcodeScanHandler = handleStoreBarcodeLookup;
     };
     startBarcodeScanner();
-  });
-  $('searchClearBtn').addEventListener('click', function () {
-    $('scan').value = '';
-    searchQuery = '';
-    searchResultRows = [];
-    searchVendorFilter = searchCategoryFilter = searchReturnabilityFilter = '';
-    searchSortMode = 'barcode-asc';
-    $('searchSort').value = searchSortMode;
-    $('searchVendorFilter').value = '';
-    $('searchCategoryFilter').value = '';
-    $('searchReturnabilityFilter').value = '';
-    renderSearchResults();
-    $('scan').focus();
   });
   $('searchSort').addEventListener('change', function () {
     searchSortMode = this.value || 'barcode-asc';

@@ -2447,3 +2447,31 @@ body:has(#appView.search-results-mode) { height: 100dvh; }
     padding: 10px;
   }
 }
+
+
+/* Search tab: explicit search dimension selector */
+#searchTab .search-dimension-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  width: 100%;
+  padding: 2px 0 4px;
+}
+#searchTab .search-dimension-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#searchTab .search-dimension-options input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: 0 0 auto;
+}

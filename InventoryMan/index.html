@@ -95,9 +95,13 @@
                   </div>
                 </div>
                 <div class="store-barcode-controls">
-                  <input id="scan" class="store-barcode-input" placeholder="Search or scan barcode / SKU / product name, then press Enter" autocomplete="off">
+                  <input id="scan" class="store-barcode-input" placeholder="Enter search term, then press Enter" autocomplete="off" enterkeyhint="done">
+                  <div class="search-dimension-options" role="radiogroup" aria-label="Search dimension">
+                    <label><input type="radio" name="searchDimension" value="barcode" checked> Barcode</label>
+                    <label><input type="radio" name="searchDimension" value="sku"> SKU</label>
+                    <label><input type="radio" name="searchDimension" value="name"> Product Name</label>
+                  </div>
                   <button type="button" id="searchScanBarcodeBtn" class="primary store-scan-btn">Scan Barcode</button>
-                  <button type="button" id="searchClearBtn" class="secondary store-scan-btn">Clear Search</button>
                 </div>
               </div>
               <div id="searchRows" class="store-card-list"></div>
