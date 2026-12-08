@@ -620,22 +620,6 @@
   /* ROW COUNTS */
   function persist() { save(K.rows, S.rows); }
 
-  function moveRowToTop(r) {
-    if (!r) return;
-    var idx = S.rows.indexOf(r);
-    if (idx > 0) {
-      S.rows.splice(idx, 1);
-      S.rows.unshift(r);
-      searchRowsRef = null;
-
-      // Rebuild the Store view from S.rows so active filters are respected
-      // after the underlying inventory order changes.
-      storeViewDirty = true;
-      storeHeightPrefixCache = null;
-      persist();
-      render();
-    }
-  }
   function counts() {
     // storeDisplayRows is the exact data source rendered by My Store.
     // When its view is current, report the filtered count rather than the
@@ -1318,6 +1302,14 @@
     if (S.rows.indexOf(r) === -1) {
       S.rows.unshift(r);
       searchRowsRef = null;
+      // New rows are promoted independently of sorting; preserve the frozen
+      // relative order of existing rows until another sort is selected.
+      if (storeAppliedOrderIds) {
+        var newKey = storeRowKey(r, 0);
+        storeAppliedOrderIds = [newKey].concat(storeAppliedOrderIds.filter(function (id) {
+          return id !== newKey;
+        }));
+      }
     }
 
     syncQueue = syncQueue.filter(function (item) {
@@ -1436,6 +1428,9 @@
 
   var storeCardHeightCache = Object.create(null);
   var storeSortMode = '';
+  // Row IDs in the exact order produced by the last explicit sort selection.
+  // Data edits and inventory mutations never recalculate this order.
+  var storeAppliedOrderIds = null;
   var storeVendorFilter = '';
   var storeCategoryFilter = '';
   var storeReturnabilityFilter = '';
@@ -1468,6 +1463,33 @@
   function storeRowKey(row, index) {
     if (row) return String(ensureLocalRowId(row));
     return 'row-' + index;
+  }
+
+  function moveStoreRowToTop(row) {
+    if (!row) return;
+    var index = S.rows.indexOf(row);
+    if (index <= 0) return;
+
+    S.rows.splice(index, 1);
+    S.rows.unshift(row);
+    searchRowsRef = null;
+
+    // Scanning is independent of sorting: promote this row while preserving
+    // the relative order of every other row in the last applied sort.
+    if (storeAppliedOrderIds) {
+      var key = storeRowKey(row, index);
+      storeAppliedOrderIds = [key].concat(storeAppliedOrderIds.filter(function (id) {
+        return id !== key;
+      }));
+    }
+
+    storeViewDirty = true;
+    storeHeightPrefixCache = null;
+    storeCardHeightCache = Object.create(null);
+    storeWindowContentDirty = true;
+    storeNeedsRender = true;
+    persist();
+    render();
   }
 
   function storeCardMarkup(r, i) {
@@ -1534,19 +1556,57 @@
 
   function buildStoreDisplayRows() {
     var next = [];
+    var rowsById = Object.create(null);
+    var indexById = Object.create(null);
+    var orderedRows = [];
+
+    // Build current-row lookup once. This avoids re-running the selected
+    // sort when prices, vendor/category metadata, or the inventory changes.
     for (var i = 0; i < S.rows.length; i++) {
-      var row = S.rows[i];
+      var currentRow = S.rows[i];
+      var currentId = storeRowKey(currentRow, i);
+      rowsById[currentId] = currentRow;
+      indexById[currentId] = i;
+    }
+
+    if (storeAppliedOrderIds) {
+      var seen = Object.create(null);
+
+      // Preserve the exact order captured when the user last selected a sort.
+      for (var oi = 0; oi < storeAppliedOrderIds.length; oi++) {
+        var orderedId = storeAppliedOrderIds[oi];
+        if (rowsById[orderedId]) {
+          orderedRows.push(rowsById[orderedId]);
+          seen[orderedId] = true;
+        }
+      }
+
+      // New rows are not automatically sorted. Keep their normal insertion
+      // order ahead of the frozen snapshot, without moving existing rows.
+      for (var ni = 0; ni < S.rows.length; ni++) {
+        var newRow = S.rows[ni];
+        var newId = storeRowKey(newRow, ni);
+        if (!seen[newId]) orderedRows.unshift(newRow);
+      }
+    } else {
+      orderedRows = S.rows.slice();
+    }
+
+    for (var j = 0; j < orderedRows.length; j++) {
+      var row = orderedRows[j];
+      var rowId = storeRowKey(row, j);
       var info = storeMasterInfo(row);
       if ((storeVendorFilter && info.vendorId !== storeVendorFilter) ||
           (storeCategoryFilter && info.categoryId !== storeCategoryFilter) ||
           (storeReturnabilityFilter && info.returnabilityId !== storeReturnabilityFilter)) continue;
-      next.push({ row: row, index: i, info: info, price: Number(row.p) || 0 });
-    }
-    if (storeSortMode) {
-      next.sort(function (a, b) {
-        return storeSortValue(a, b, storeSortMode) || (a.index - b.index);
+      next.push({
+        row: row,
+        index: indexById[rowId] == null ? S.rows.indexOf(row) : indexById[rowId],
+        info: info,
+        price: Number(row.p) || 0
       });
     }
+
     storeDisplayRows = next;
     storeHeightPrefixCache = null;
     storeWindowContentDirty = true;
@@ -1814,7 +1874,26 @@
   });
 
   $('storeSort').addEventListener('change', function () {
-    storeSortMode = this.value || 'barcode-asc';
+    storeSortMode = this.value || '';
+    if (storeSortMode) {
+      var sortableRows = S.rows.map(function (row, index) {
+        return {
+          row: row,
+          index: index,
+          info: storeMasterInfo(row),
+          price: Number(row.p) || 0
+        };
+      });
+      sortableRows.sort(function (a, b) {
+        return storeSortValue(a, b, storeSortMode) || (a.index - b.index);
+      });
+      storeAppliedOrderIds = sortableRows.map(function (entry) {
+        return storeRowKey(entry.row, entry.index);
+      });
+    } else {
+      // Manual Order is also an explicit user choice.
+      storeAppliedOrderIds = null;
+    }
     storeViewDirty = true;
     storeHeightPrefixCache = null;
     storeCardHeightCache = Object.create(null);
@@ -1873,7 +1952,8 @@
     }
 
     if (existing) {
-      moveRowToTop(existing);
+      // Scanning always promotes the matched item, without reapplying sort.
+      moveStoreRowToTop(existing);
       openItemModal(existing, 'store', null, 'modalExpiryPicker');
       return;
     }
