@@ -2483,7 +2483,7 @@ body:has(#appView.search-results-mode) { height: 100dvh; }
 .search-details-card { width: min(620px, calc(100vw - 28px)); max-width: 620px; }
 .search-details-content { display: flex; flex-direction: column; gap: 0; }
 .search-detail-image {
-  width: 80%; aspect-ratio: 1 / 1; margin: 0 auto 11px;
+  width: 85%; aspect-ratio: 1 / 1; margin: 0 auto 11px;
   border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
   background: linear-gradient(135deg, #f0f2f5, #e3e7ed);
   display: flex; align-items: center; justify-content: center;
@@ -2509,9 +2509,9 @@ body:has(#appView.search-results-mode) { height: 100dvh; }
   text-align: center; overflow-wrap: anywhere;
 }
 .search-detail-price {
-  flex: 1; min-width: 0; color: #000; font-size: 18px; font-weight: 700;
-  display: flex; align-items: center; justify-content: center; gap: 4px;
-  text-align: center; overflow-wrap: anywhere;
+  flex: 1; min-width: 0; color: #000; font-size: 14px; font-weight: 700;
+  display: block; align-items: center; justify-content: center; gap: 4px;
+  text-align: center; overflow: hidden;
 }
 .search-detail-currency {
   font-size: 0.62em; font-weight: 700; line-height: 1;
