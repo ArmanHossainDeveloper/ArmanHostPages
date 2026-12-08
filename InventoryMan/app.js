@@ -2915,7 +2915,8 @@
         await navigator.clipboard.writeText(json);
       } else {
         var textarea = document.createElement('textarea');
-        textarea.value = json;
+        textarea.value = "javascript: SascoExpirySubmission2dArray = ";      
+		textarea.value += json;
         textarea.setAttribute('readonly', '');
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
