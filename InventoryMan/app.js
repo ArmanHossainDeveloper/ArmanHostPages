@@ -2322,6 +2322,64 @@
     }).join('');
   }
 
+
+  function searchBarcodeMarkup(value) {
+    var raw = String(value == null ? '' : value).trim();
+    return '<div class="detail-barcode-wrap">' +
+      code128SvgMarkup(raw, 'search-detail-barcode-svg') +
+      '<span class="search-detail-barcode-text">' + esc(raw) + '</span></div>';
+  }
+
+  function openSearchDetails(entry) {
+    if (!entry) return;
+    var row = entry.row;
+    var vendor = vendorInfo(row.b) || [];
+    var vendorCode = vendor[0] == null ? '' : String(vendor[0]);
+    var vendorNameText = vendor[1] == null ? '' : String(vendor[1]);
+    var categoryDetails = categoryName(row.b);
+    var returnabilityDetails = returnabilityName(row.b);
+    var priceText = row.p == null || row.p === '' ? '—' : formatPriceValue(row.p);
+    var expiryText = formatExpiryList(row.x);
+    var notesText = row.n == null ? '' : String(row.n);
+    $('searchDetailsContent').innerHTML =
+      '<div class="search-detail-image"><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(row.b || '')) + '" alt="Product image" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-empty\')"></div>' +
+      '<div class="search-detail-price-row">' + searchBarcodeMarkup(row.b || '') +
+      '<strong class="search-detail-price">' + esc(priceText) + '</strong></div>' +
+      '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(sku(row.b), details(row.b))) + '</div>' +
+      '<div class="store-card-row store-card-row-3">' + esc(joinWithDash(vendorCode, vendorNameText)) + '</div>' +
+      '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
+      '<div class="store-card-row store-card-row-5">' + esc(expiryText) + '</div>' +
+      '<div class="store-card-row store-card-row-6">' + esc(notesText) + '</div>';
+    var modal = $('searchDetailsModal');
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeSearchDetails() {
+    var modal = $('searchDetailsModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+
+  $('searchRows').addEventListener('click', function (event) {
+    var card = event.target.closest('.store-item-card');
+    if (!card) return;
+    var barcodeEl = card.querySelector('.store-card-barcode');
+    var barcode = String(barcodeEl ? barcodeEl.textContent : '');
+    var entry = searchResultRows.find(function (item) {
+      return String(item.row.b || '') === barcode;
+    });
+    if (entry) openSearchDetails(entry);
+  });
+
+  $('searchDetailsModal').addEventListener('click', function (event) {
+    if (event.target.hasAttribute('data-search-details-close')) closeSearchDetails();
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') closeSearchDetails();
+  });
+
   function runStoreSearch(query) {
     searchQuery = String(query || '').trim();
     searchResultRows = [];

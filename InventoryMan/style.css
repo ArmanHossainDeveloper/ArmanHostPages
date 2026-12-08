@@ -2475,3 +2475,98 @@ body:has(#appView.search-results-mode) { height: 100dvh; }
   accent-color: var(--accent);
   flex: 0 0 auto;
 }
+
+
+/* Search product details */
+#searchRows .store-item-card { cursor: pointer; }
+#searchRows .store-item-card:hover { border-color: var(--accent); }
+.search-details-card { width: min(620px, calc(100vw - 28px)); max-width: 620px; }
+.search-details-content { display: flex; flex-direction: column; gap: 0; }
+.search-detail-image {
+  width: 80%; aspect-ratio: 1 / 1; margin: 0 auto 11px;
+  border: 1px solid var(--line); border-radius: 10px; overflow: hidden;
+  background: linear-gradient(135deg, #f0f2f5, #e3e7ed);
+  display: flex; align-items: center; justify-content: center;
+}
+.search-detail-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.search-detail-image.is-empty::after { content: 'Image unavailable'; color: #7b8492; font-size: 12px; }
+.search-detail-price-row {
+  display: flex; align-items: center; gap: 12px; min-width: 0;
+  padding: 0; margin-bottom: 2px;
+}
+.detail-barcode-wrap {
+  width: 80%; min-width: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 3px; color: #111; text-align: center;
+}
+.search-detail-barcode-svg {
+  display: block; width: auto; max-width: 100%; height: 74px; min-width: 0;
+  margin: 0 auto; flex: 0 1 auto; overflow: visible;
+}
+.search-detail-barcode-text {
+  max-width: 100%; color: #111;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px; font-weight: 600; line-height: 13px; letter-spacing: 0.06em;
+  text-align: center; overflow-wrap: anywhere;
+}
+.search-detail-price {
+  flex: 1; min-width: 0; color: #000; font-size: 18px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; gap: 4px;
+  text-align: center; overflow-wrap: anywhere;
+}
+.search-detail-currency {
+  font-size: 0.62em; font-weight: 700; line-height: 1;
+}
+.search-details-content .store-card-row {
+  min-width: 0; line-height: 1.35; overflow-wrap: anywhere; font-size: 13px;
+}
+.search-details-content .store-card-row-2 { color: var(--ok); font-weight: 700; }
+.search-details-content .store-card-row-2,
+.search-details-content .store-card-row-3,
+.search-details-content .store-card-row-4,
+.search-details-content .store-card-row-5,
+.search-details-content .store-card-row-6 { font-size: 13px; margin-top: 2px; }
+.search-details-content .store-card-row-3,
+.search-details-content .store-card-row-4,
+.search-details-content .store-card-row-5,
+.search-details-content .store-card-row-6 { color: var(--fg); }
+@media (max-width: 520px) {
+  .search-details-card { padding: 13px; }
+}
+
+/* Ensure the simplified search details dialog has rounded corners on all sides. */
+.search-details-card {
+  border-radius: 16px !important;
+  overflow: hidden;
+}
+
+.search-details-card {
+  width: calc(100vw - 32px);
+  max-width: 620px;
+  margin: 16px;
+}
+
+/* Search details: keep the complete content reachable on short screens. */
+.modal .search-details-card {
+  box-sizing: border-box;
+  width: calc(100vw - 32px);
+  max-width: 620px;
+  max-height: calc(var(--visual-viewport-height, 100dvh) - 32px);
+  margin: 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  border-radius: 16px !important;
+  padding: 16px;
+}
+
+/* Override the generic mobile modal's 65vh cap and top-only corner rounding. */
+@media (max-width: 600px) {
+  .modal .search-details-card {
+    width: calc(100vw - 32px);
+    max-width: calc(100vw - 32px);
+    max-height: calc(var(--visual-viewport-height, 100dvh) - 32px);
+    padding: 14px;
+    border-radius: 16px !important;
+  }
+}
