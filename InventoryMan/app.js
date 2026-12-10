@@ -2970,7 +2970,173 @@
         expirySubmissionLatestDate(row)
       ];
     });
-    var json = 'javascript: SascoExpirySubmission2dArray = ' + JSON.stringify(exportRows);
+    var json = `
+		const data = ${JSON.stringify(exportRows)};
+		
+		(async function importExpiryData() {
+		  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+		
+		  const results = [];
+		
+		  function toExpiryDate(value) {
+		    const s = String(value).trim();
+		
+		    if (!/^\\d{8}$/.test(s)) {
+		      throw new Error("Date must contain exactly 8 digits (DDMMYYYY)");
+		    }
+		
+		    const day = Number(s.slice(0, 2));
+		    const month = Number(s.slice(2, 4));
+		    const year = Number(s.slice(4, 8));
+		
+		    const d = new Date(year, month - 1, day);
+		
+		    if (
+		      d.getFullYear() !== year ||
+		      d.getMonth() !== month - 1 ||
+		      d.getDate() !== day
+		    ) {
+		      throw new Error("Invalid calendar date");
+		    }
+		
+		    return \`\${String(day).padStart(2, "0")}/\${String(month).padStart(2, "0")}/\${year}\`;
+		  }
+		
+		  function record(barcode, status, reason = "") {
+		    results.push({ barcode, status, reason });
+		  }
+		
+		  if (
+		    typeof handleScan !== "function" ||
+		    typeof updateRow !== "function" ||
+		    !Array.isArray(scannedProducts)
+		  ) {
+		    throw new Error("Main Expiry Entry is not ready.");
+		  }
+		
+		  if (
+		    !currentStoreValid ||
+		    !document.getElementById("categoryDropdown").value
+		  ) {
+		    throw new Error("Verify the store and select a category first.");
+		  }
+		
+		  console.log(\`Starting import: \${data.length} items\`);
+		
+		  for (const row of data) {
+		    const barcode = String(row[0] ?? "").trim();
+		
+		    try {
+		      const qtyRaw = String(row[1] ?? "").trim();
+		
+		      if (!barcode) throw new Error("Empty barcode");
+		
+		      if (!/^\\d+$/.test(qtyRaw)) {
+		        throw new Error("Invalid quantity");
+		      }
+		
+		      const qty = Number(qtyRaw);
+		
+		      if (!Number.isSafeInteger(qty) || qty <= 0) {
+		        throw new Error("Quantity must be greater than zero");
+		      }
+		
+		      const expiry = toExpiryDate(row[2]);
+		
+		      if (expiryProductLookupBusy || itemCompletionRequired) {
+		        throw new Error("Page is busy or another item is incomplete");
+		      }
+		
+		      const before = scannedProducts.length;
+		
+		      handleScan(barcode);
+		
+		      let attempts = 0;
+		
+		      while (
+		        scannedProducts.length === before &&
+		        expiryProductLookupBusy &&
+		        attempts < 100
+		      ) {
+		        await wait(200);
+		        attempts++;
+		      }
+		
+		      if (scannedProducts.length !== before + 1) {
+		        throw new Error(
+		          "Product was not added. Check barcode, category, or confirmation dialog."
+		        );
+		      }
+		
+		      const index = scannedProducts.length - 1;
+		
+		      const qtyInput = document.getElementById(\`qty_\${index}\`);
+		      const expInput = document.getElementById(\`exp_\${index}\`);
+		
+		      if (!qtyInput || !expInput) {
+		        throw new Error("Could not find quantity or expiry input");
+		      }
+		
+		      qtyInput.value = String(qty);
+		      expInput.value = expiry;
+		
+		      updateRow(index);
+		      updateItemCompletionStatus();
+		
+		      if (
+		        Number(scannedProducts[index].Qty) !== qty ||
+		        scannedProducts[index].ExpiryDate !== expiry
+		      ) {
+		        throw new Error("Rejected by expiry or duplicate-date validation");
+		      }
+		
+		      record(barcode, "SUCCESS", "");
+		
+		    } catch (error) {
+		      record(barcode, "FAILED", error.message || String(error));
+		
+		      /* Do not leave an incomplete item blocking the next barcode. */
+		      if (
+		        scannedProducts.length > 0 &&
+		        currentAutoFillRowIndex >= 0
+		      ) {
+		        const current = scannedProducts[currentAutoFillRowIndex];
+		
+		        if (current && (!current.Qty || !current.ExpiryDate)) {
+		          /* Remove only the incomplete row created by this import. */
+		          const index = currentAutoFillRowIndex;
+		
+		          if (index === scannedProducts.length - 1) {
+		            scannedProducts.splice(index, 1);
+		            resetItemCompletionState();
+		            renderAllRows();
+		          }
+		        }
+		      }
+		    }
+		
+		    await wait(300);
+		  }
+		
+		  const success = results.filter(x => x.status === "SUCCESS").length;
+		  const failed = results.filter(x => x.status === "FAILED").length;
+		
+		  console.log("========== IMPORT SUMMARY ==========");
+		  console.log("Total tried:", results.length);
+		  console.log("Successful:", success);
+		  console.log("Failed:", failed);
+		  console.log("====================================");
+		
+		  window.expiryImportResults = results;
+		
+		  console.log(
+		    "Operaton complete."
+		  );
+		})();
+`;
+
+
+
 
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
