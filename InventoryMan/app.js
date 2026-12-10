@@ -1982,7 +1982,84 @@
   var scannerActive = false;
   var barcodeScanBusy = false;
   var barcodeVideo = null;
+  var html5BarcodeScanner = null;
   var activeBarcodeScanHandler = handleStoreBarcodeLookup;
+
+  // Keep this list aligned with the linear formats used by the native scanner.
+  // QR Code, Data Matrix, Aztec and PDF417 are intentionally excluded.
+  var supportedLinearBarcodeFormats = [
+    'code_128', 'code_39', 'code_93', 'codabar',
+    'ean_13', 'ean_8', 'itf', 'upc_a', 'upc_e'
+  ];
+
+  // html5-qrcode uses its own enum names for the same linear formats.
+  function getHtml5BarcodeFormats() {
+    if (!window.Html5QrcodeSupportedFormats) return [];
+    var names = [
+      'CODE_128', 'CODE_39', 'CODE_93', 'CODABAR',
+      'EAN_13', 'EAN_8', 'ITF', 'UPC_A', 'UPC_E'
+    ];
+    return names.map(function (name) {
+      return window.Html5QrcodeSupportedFormats[name];
+    }).filter(function (format) {
+      return typeof format === 'number';
+    });
+  }
+
+  // This is deliberately global so the scan workflow can make one simple
+  // capability check regardless of which screen initiated the scan.
+  window.isBarcodeDetector = false;
+
+  function loadHtml5QrcodeLibrary() {
+    // This function is called only when native BarcodeDetector is unavailable.
+    // No html5-qrcode script request is made on browsers using the native API.
+    return new Promise(function (resolve, reject) {
+      if (typeof window.Html5Qrcode === 'function') {
+        resolve();
+        return;
+      }
+
+      var script = document.createElement('script');
+      script.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+      script.async = true;
+      script.onload = function () {
+        if (typeof window.Html5Qrcode === 'function') {
+          resolve();
+        } else {
+          reject(new Error('The fallback barcode scanner library did not initialize.'));
+        }
+      };
+      script.onerror = function () {
+        reject(new Error('The fallback barcode scanner library could not be loaded. Check your internet connection and reload the page.'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+  async function initializeBarcodeScannerSupport() {
+    window.isBarcodeDetector = false;
+
+    if ('BarcodeDetector' in window &&
+        typeof window.BarcodeDetector.getSupportedFormats === 'function') {
+      try {
+        var nativeFormats = await window.BarcodeDetector.getSupportedFormats();
+        window.isBarcodeDetector = supportedLinearBarcodeFormats.some(function (format) {
+          return nativeFormats.indexOf(format) !== -1;
+        });
+      } catch (err) {
+        window.isBarcodeDetector = false;
+      }
+    }
+
+    // Load the fallback library only on browsers that cannot use the native
+    // BarcodeDetector for any of this project's supported linear formats.
+    if (!window.isBarcodeDetector) {
+      await loadHtml5QrcodeLibrary();
+    }
+  }
+
+  // Run capability detection as soon as this page's app code loads.
+  var barcodeDetectorSupportReady = initializeBarcodeScannerSupport();
 
   async function stopBarcodeScanner() {
     var modal = $('scannerModal');
@@ -1997,6 +2074,17 @@
     if (barcodeScanFrame !== null) {
       cancelAnimationFrame(barcodeScanFrame);
       barcodeScanFrame = null;
+    }
+
+    if (html5BarcodeScanner) {
+      var scannerToClear = html5BarcodeScanner;
+      html5BarcodeScanner = null;
+      try {
+        await scannerToClear.stop();
+      } catch (_) {}
+      try {
+        await scannerToClear.clear();
+      } catch (_) {}
     }
 
     if (barcodeVideo) {
@@ -2014,6 +2102,18 @@
     }
 
     barcodeDetector = null;
+    var reader = $('barcodeReader');
+    if (reader) reader.replaceChildren();
+  }
+
+  async function handleDetectedBarcode(code) {
+    var normalizedCode = String(code || '').trim();
+    if (!normalizedCode || !scannerActive) return;
+
+    scannerActive = false;
+    await stopBarcodeScanner();
+    (activeBarcodeScanHandler || handleStoreBarcodeLookup)(normalizedCode);
+    activeBarcodeScanHandler = handleStoreBarcodeLookup;
   }
 
   async function scanBarcodeFrame() {
@@ -2026,9 +2126,7 @@
         if (scannerActive && results && results.length) {
           var code = String(results[0].rawValue || '').trim();
           if (code) {
-            await stopBarcodeScanner();
-            (activeBarcodeScanHandler || handleStoreBarcodeLookup)(code);
-            activeBarcodeScanHandler = handleStoreBarcodeLookup;
+            await handleDetectedBarcode(code);
             return;
           }
         }
@@ -2044,17 +2142,90 @@
     }
   }
 
+  async function startNativeBarcodeScanner(reader, statusEl) {
+    var supported = await window.BarcodeDetector.getSupportedFormats();
+    var formats = supported.filter(function (format) {
+      return supportedLinearBarcodeFormats.indexOf(format) !== -1;
+    });
+
+    if (!formats.length) {
+      throw new Error('This browser does not report any supported linear barcode formats.');
+    }
+
+    barcodeDetector = new window.BarcodeDetector({ formats: formats });
+    barcodeStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1280 },
+        height: { ideal: 720 }
+      }
+    });
+
+    barcodeVideo = document.createElement('video');
+    barcodeVideo.className = 'barcode-video';
+    barcodeVideo.setAttribute('playsinline', '');
+    barcodeVideo.setAttribute('autoplay', '');
+    barcodeVideo.setAttribute('muted', '');
+    barcodeVideo.muted = true;
+    barcodeVideo.srcObject = barcodeStream;
+
+    reader.replaceChildren(barcodeVideo);
+    await barcodeVideo.play();
+
+    scannerActive = true;
+    if (statusEl) statusEl.textContent = 'Point your camera at a barcode';
+    barcodeScanFrame = requestAnimationFrame(scanBarcodeFrame);
+  }
+
+  async function startHtml5BarcodeScanner(reader, statusEl) {
+    if (typeof window.Html5Qrcode !== 'function') {
+      throw new Error('The fallback barcode scanner library could not be loaded. Check your internet connection and reload the page.');
+    }
+
+    var formats = getHtml5BarcodeFormats();
+    if (!formats.length) {
+      throw new Error('No supported linear barcode formats are available in the fallback scanner.');
+    }
+
+    reader.replaceChildren();
+    html5BarcodeScanner = new window.Html5Qrcode('barcodeReader', {
+      formatsToSupport: formats,
+      verbose: false
+    });
+
+    scannerActive = true;
+    if (statusEl) statusEl.textContent = 'Starting camera…';
+
+    await html5BarcodeScanner.start(
+      { facingMode: 'environment' },
+      {
+        fps: 12,
+        formatsToSupport: formats,
+        qrbox: function (viewfinderWidth, viewfinderHeight) {
+          return {
+            width: Math.floor(viewfinderWidth * 0.9),
+            height: Math.floor(viewfinderHeight * 0.35)
+          };
+        },
+        aspectRatio: 1.777778
+      },
+      function (decodedText) {
+        if (scannerActive) handleDetectedBarcode(decodedText);
+      },
+      function () {
+        // Ignore per-frame decode misses; scanning continues.
+      }
+    );
+
+    if (statusEl) statusEl.textContent = 'Point your camera at a barcode';
+  }
+
   async function startBarcodeScanner() {
     var modal = $('scannerModal');
     var statusEl = $('scannerStatus');
     var reader = $('barcodeReader');
     if (!modal || !reader) return;
-
-    if (!('BarcodeDetector' in window)) {
-      toast('BarcodeDetector is not supported by this browser.', true);
-      if (statusEl) statusEl.textContent = 'This browser does not support native barcode scanning.';
-      return;
-    }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast('Camera access requires HTTPS and a supported browser.', true);
@@ -2068,40 +2239,12 @@
     if (statusEl) statusEl.textContent = 'Starting camera…';
 
     try {
-      var supported = await window.BarcodeDetector.getSupportedFormats();
-      var blocked2dFormats = ['qr_code', 'data_matrix', 'aztec', 'pdf417'];
-      var formats = supported.filter(function (format) {
-        return blocked2dFormats.indexOf(format) === -1;
-      });
-
-      if (!formats.length) {
-        throw new Error('This browser does not report any supported barcode formats.');
+      await barcodeDetectorSupportReady;
+      if (window.isBarcodeDetector) {
+        await startNativeBarcodeScanner(reader, statusEl);
+      } else {
+        await startHtml5BarcodeScanner(reader, statusEl);
       }
-
-      barcodeDetector = new window.BarcodeDetector({ formats: formats });
-      barcodeStream = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: { ideal: 'environment' },
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        }
-      });
-
-      barcodeVideo = document.createElement('video');
-      barcodeVideo.className = 'barcode-video';
-      barcodeVideo.setAttribute('playsinline', '');
-      barcodeVideo.setAttribute('autoplay', '');
-      barcodeVideo.setAttribute('muted', '');
-      barcodeVideo.muted = true;
-      barcodeVideo.srcObject = barcodeStream;
-
-      reader.replaceChildren(barcodeVideo);
-      await barcodeVideo.play();
-
-      scannerActive = true;
-      if (statusEl) statusEl.textContent = 'Point your camera at a barcode';
-      barcodeScanFrame = requestAnimationFrame(scanBarcodeFrame);
     } catch (err) {
       await stopBarcodeScanner();
       if (statusEl) statusEl.textContent = 'Camera unavailable. Check camera permission and try again.';
