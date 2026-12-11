@@ -282,20 +282,24 @@
 
       <div id="expiredRemovalPanel" class="expired-removal hidden">
         <div id="expiredQtyBlock">
-          <div class="expired-removal-info">
-            <span>Expired quantity</span>
-            <strong id="modalExpiredQty">0</strong>
+          <div id="expiryRemovalReasonBlock" class="expiry-removal-reason">
+            <div class="expiry-removal-reason-row">
+              <span class="expiry-removal-label">Reason</span>
+              <label><input type="radio" name="expiryRemovalReason" value="expiry" checked> Expiry</label>
+              <label><input type="radio" name="expiryRemovalReason" value="damaged"> Damaged</label>
+            </div>
+            <div class="expiry-removal-date-row">
+              <select id="modalExpiryDateSelect" aria-label="Available expiry dates"></select>
+            </div>
           </div>
-          <input id="modalExpiryRemoveDate" class="hidden" placeholder="Expiry date" aria-label="Expiry date" disabled>
           <input id="modalRemoveQty" type="number" min="1" step="1" placeholder="Quantity to remove" aria-label="Quantity to remove">
-          <button type="button" id="modalRemoveBtn" class="danger">Remove</button>
         </div>
       </div>
 
       <div class="modal-actions">
         <button type="button" id="modalDeleteBtn" class="danger hidden" title="Remove from My Store">Remove</button>
         <span class="modal-actions-spacer"></span>
-        <button type="button" data-modal-close>Cancel</button>
+        <button type="button" id="modalCancelBtn" data-modal-close>Cancel</button>
         <button type="button" id="modalSaveBtn" class="primary">Save changes</button>
       </div>
     </div>

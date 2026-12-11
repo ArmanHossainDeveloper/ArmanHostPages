@@ -167,6 +167,25 @@
     return r._localId;
   }
 
+  function parseExpiredQty(value) {
+    if (!value) return {};
+    if (typeof value === 'object' && !Array.isArray(value)) return value;
+    try {
+      var parsed = JSON.parse(String(value));
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function expiredQtyTotal(value) {
+    var map = parseExpiredQty(value);
+    return Object.keys(map).reduce(function (sum, date) {
+      var qty = Number(map[date]) || 0;
+      return sum + (Number.isInteger(qty) && qty > 0 ? qty : 0);
+    }, 0);
+  }
+
   function normalizeRow(x) {
     var barcode = x[0];
     var row = {
@@ -174,7 +193,7 @@
       p: x[1],
       n: x[2],
       x: x[3] || '',
-      expiredQty: Number(x[4]) || 0,
+      expiredQty: parseExpiredQty(x[4]),
       sb: barcode,
       _serverBarcode: barcode || null,
       editing: false
@@ -453,7 +472,7 @@
 
             var resolvedExpiryBarcode = expiryRes.barcode || expiryBarcode || row._serverBarcode || row.sb || null;
             row.x = expiryRes.expiryDates != null ? expiryRes.expiryDates : q.payload.expiryDates;
-            row.expiredQty = Number(expiryRes.expiredQty) || 0;
+            row.expiredQty = parseExpiredQty(expiryRes.expiredQty);
             row._serverBarcode = resolvedExpiryBarcode;
             row.sb = resolvedExpiryBarcode;
 
@@ -1095,13 +1114,28 @@
       $('itemModal').querySelector('.modal-card').classList.add('expiry-remove-mode');
       $('itemModalTitle').textContent = 'Remove item';
       $('itemModalSubtitle').textContent = info ? (info.details || 'Product details') : String(row.b || '');
-      $('modalExpiredQty').textContent = Number(row.expiredQty) || 0;
+      $('itemModalSubtitle').classList.add('hidden');
+      if ($('modalCancelBtn')) $('modalCancelBtn').classList.add('hidden');
       setModalValue('modalRemoveQty', '');
-      setModalValue('modalExpiryRemoveDate', expiryDateLabel || '');
-      $('modalRemoveBtn').disabled = false;
+      var isExpiredTab = expiryRange === 'expired';
+      var availableExpiryDates = isExpiredTab
+        ? Object.keys(parseExpiredQty(row.expiredQty)).filter(function (date) { return Number(row.expiredQty[date]) > 0; })
+        : parseExpiryDates(row.x).map(function (x) { return x.label; });
+      var dateSelect = $('modalExpiryDateSelect');
+      dateSelect.innerHTML = availableExpiryDates.map(function (date) {
+        return '<option value="' + esc(date) + '">' + esc(date) + '</option>';
+      }).join('');
+      if (expiryDateLabel && availableExpiryDates.indexOf(expiryDateLabel) !== -1) {
+        dateSelect.value = expiryDateLabel;
+      }
+      $('expiryRemovalReasonBlock').classList.toggle('hidden', isExpiredTab || !expiryDateLabel || !availableExpiryDates.length);
+      if (!availableExpiryDates.length) {
+        document.querySelectorAll('input[name="expiryRemovalReason"]').forEach(function (radio) {
+          radio.checked = radio.value === 'expiry';
+        });
+      }
       $('expiredRemovalPanel').classList.remove('hidden');
       $('expiredQtyBlock').classList.remove('hidden');
-      $('modalExpiryRemoveDate').classList.toggle('hidden', !expiryDateLabel);
       $('modalSaveBtn').classList.add('hidden');
       $('modalDeleteBtn').classList.add('hidden');
       if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.add('hidden');
@@ -1120,6 +1154,8 @@
     }
 
     $('itemModal').querySelector('.modal-card').classList.remove('expiry-remove-mode');
+    $('itemModalSubtitle').classList.remove('hidden');
+    if ($('modalCancelBtn')) $('modalCancelBtn').classList.remove('hidden');
     if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.remove('hidden');
     if ($('modalPrice')) $('modalPrice').classList.remove('hidden');
     if ($('modalNotes')) $('modalNotes').classList.remove('hidden');
@@ -1201,8 +1237,7 @@
     e.preventDefault();
 
     if (modalState.mode === 'expiry') {
-      var removeBtn = $('modalRemoveBtn');
-      if (removeBtn && !removeBtn.disabled) removeBtn.click();
+      removeFromExpiryModal();
     } else {
       var saveBtn = $('modalSaveBtn');
       if (saveBtn && !saveBtn.disabled) saveBtn.click();
@@ -1339,9 +1374,9 @@
     render();
   }
 
-  $('modalRemoveBtn').onclick = function () {
-    removeFromExpiryModal(this);
-  };
+  $('modalExpiryDateSelect').addEventListener('change', function () {
+    modalState.expiryDateLabel = this.value || null;
+  });
 
   function removeFromExpiryModal() {
     var r = modalState.row;
@@ -1353,33 +1388,38 @@
       return toast('Enter a whole quantity greater than zero', true);
     }
 
-    var isExpiryDateRemoval = !!modalState.expiryDateLabel;
-    var available = Number(r.expiredQty) || 0;
-    if (!isExpiryDateRemoval && qty > available) {
-      return toast('Quantity cannot be greater than the expired quantity (' + available + ')', true);
+    var dateSelect = $('modalExpiryDateSelect');
+    var selectedExpiryDate = dateSelect && dateSelect.value ? dateSelect.value : null;
+    if (!selectedExpiryDate) return toast('Select an expiry date', true);
+
+    var isExpiredTab = expiryRange === 'expired';
+    var qtyByDate = parseExpiredQty(r.expiredQty);
+    var currentDates = parseExpiryDates(r.x).map(function (x) { return x.label; });
+    var nextDates = currentDates.slice();
+    var dateQty = isExpiredTab ? Number(qtyByDate[selectedExpiryDate]) || 0 : 0;
+
+    if (isExpiredTab) {
+      if (qty > dateQty) return toast('Quantity cannot be greater than the expired quantity (' + dateQty + ')', true);
+      var remaining = dateQty - qty;
+      if (remaining > 0) qtyByDate[selectedExpiryDate] = remaining;
+      else delete qtyByDate[selectedExpiryDate];
+    } else {
+      var selectedReason = document.querySelector('input[name="expiryRemovalReason"]:checked');
+      var removalReason = selectedReason ? selectedReason.value : 'expiry';
+      if (currentDates.indexOf(selectedExpiryDate) === -1) {
+        return toast('That expiry date is no longer in the local record', true);
+      }
+      qtyByDate[selectedExpiryDate] = (Number(qtyByDate[selectedExpiryDate]) || 0) + qty;
+      // Only EXPIRY removes the date from My Store. DAMAGED leaves it there.
+      if (removalReason === 'expiry') {
+        nextDates = nextDates.filter(function (date) { return date !== selectedExpiryDate; });
+      }
     }
 
     ensureLocalRowId(r);
     if (r._serverBarcode === undefined) r._serverBarcode = r.sb || null;
-
-    var currentDates = parseExpiryDates(r.x).map(function (x) { return x.label; });
-    var nextDates = currentDates.slice();
-    var nextExpiredQty = available;
-
-    if (isExpiryDateRemoval) {
-      var removeLabel = String(modalState.expiryDateLabel);
-      var before = nextDates.length;
-      nextDates = nextDates.filter(function (d) { return d !== removeLabel; });
-      if (nextDates.length === before) {
-        return toast('That expiry date is no longer in the local record', true);
-      }
-      nextExpiredQty += qty;
-    } else {
-      nextExpiredQty -= qty;
-    }
-
-    r.x = nextDates.join(', ');
-    r.expiredQty = nextExpiredQty;
+    if (!isExpiredTab) r.x = nextDates.join(', ');
+    r.expiredQty = qtyByDate;
     persist();
     closeItemModal();
     renderExpiry();
@@ -1393,18 +1433,16 @@
       return item.localId === r._localId && item.status !== 'failed';
     });
 
-    var q = {
+    enqueueSyncItem({
       type: 'expiryState',
       localId: r._localId,
       oldBarcode: r._serverBarcode || r.sb || r.b || null,
       useCurrentServerBarcode: hasActiveRowItem,
       payload: {
         expiryDates: r.x || '',
-        expiredQty: Number(r.expiredQty) || 0
+        expiredQty: JSON.stringify(r.expiredQty)
       }
-    };
-
-    enqueueSyncItem(q);
+    });
   }
 
   function formatExpiryList(val) {
@@ -1965,7 +2003,7 @@
       x: '',
       sb: null,
       _serverBarcode: null,
-      expiredQty: 0,
+      expiredQty: {},
       editing: false
     }, 'store', null, 'modalExpiryPicker');
   }
@@ -2761,22 +2799,32 @@
     expiryNeedsRender = false;
 
     if (expiryRange === 'expired') {
-      var recorded = S.rows.filter(function (r) { return Number(r.expiredQty) > 0 && matchesExpiryVendor(r); })
-        .sort(function (a, b) { return String(a.b).localeCompare(String(b.b)); });
+      var recorded = [];
+      S.rows.forEach(function (r) {
+        if (!matchesExpiryVendor(r)) return;
+        var qtyByDate = parseExpiredQty(r.expiredQty);
+        Object.keys(qtyByDate).forEach(function (date) {
+          var qty = Number(qtyByDate[date]) || 0;
+          if (qty > 0) recorded.push({ row: r, date: date, qty: qty });
+        });
+      });
+      recorded.sort(function (a, b) {
+        return String(a.row.b).localeCompare(String(b.row.b)) || String(a.date).localeCompare(String(b.date));
+      });
       if (!recorded.length) {
         $('expiryList').innerHTML = '<div class="expiry-empty">No expired quantities recorded yet.</div>';
         return;
       }
-      $('expiryList').innerHTML = '<table class="expiry-table"><thead><tr><th>Barcode</th><th>Details</th><th>Vendor</th><th>Returnability</th><th>Expired Qty</th><th>Action</th></tr></thead><tbody>' +
-        recorded.map(function (r, i) {
-          return '<tr><td>' + esc(r.b) + '</td><td>' + esc(details(r.b)) + '</td><td>' + esc(vendorName(r.b)) + '</td><td>' + esc(returnabilityName(r.b)) + '</td><td>' + esc(r.expiredQty) + '</td>' +
+      $('expiryList').innerHTML = '<table class="expiry-table"><thead><tr><th>Barcode</th><th>Details</th><th>Vendor</th><th>Returnability</th><th>Expiry Date</th><th>Expired Qty</th><th>Action</th></tr></thead><tbody>' +
+        recorded.map(function (item, i) {
+          return '<tr><td>' + esc(item.row.b) + '</td><td>' + esc(details(item.row.b)) + '</td><td>' + esc(vendorName(item.row.b)) + '</td><td>' + esc(returnabilityName(item.row.b)) + '</td><td>' + esc(item.date) + '</td><td>' + esc(item.qty) + '</td>' +
             '<td><button class="primary" data-expired-remove="' + i + '">Remove</button></td></tr>';
         }).join('') + '</tbody></table>';
 
       $('expiryList').querySelectorAll('[data-expired-remove]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-          var row = recorded[Number(btn.dataset.expiredRemove)];
-          openItemModal(row, 'expiry');
+          var item = recorded[Number(btn.dataset.expiredRemove)];
+          openItemModal(item.row, 'expiry', item.date);
         });
       });
       return;

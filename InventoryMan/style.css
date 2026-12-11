@@ -1034,26 +1034,6 @@
     background: var(--hl);
   }
 
-  .expired-removal-info {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 8px;
-  }
-
-  .expired-removal-info span {
-    font-size: 12px;
-    opacity: .7;
-  }
-
-  .expired-removal-info strong {
-    font-size: 18px;
-  }
-
-  .expired-removal .danger {
-    margin-top: 8px;
-  }
-
   .expired-removal .danger,
   button.danger {
     color: var(--bad);
@@ -1375,21 +1355,10 @@
   padding: 12px;
 }
 
-#itemModal .modal-card.expiry-remove-mode .expired-removal-info {
-  margin: 0 0 10px;
-}
-
 #itemModal .modal-card.expiry-remove-mode #modalRemoveQty {
   width: 100%;
   min-height: 44px;
   margin: 0;
-}
-
-#itemModal .modal-card.expiry-remove-mode #modalRemoveBtn {
-  width: 100%;
-  min-height: 44px;
-  margin: 10px 0 0;
-  justify-content: center;
 }
 
 #itemModal .modal-card.expiry-remove-mode .modal-actions {
@@ -2569,4 +2538,40 @@ body:has(#appView.search-results-mode) { height: 100dvh; }
     padding: 14px;
     border-radius: 16px !important;
   }
+}
+
+
+/* Expiry removal reason and date selection */
+.expiry-removal-reason {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.expiry-removal-reason-row,
+.expiry-removal-date-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.expiry-removal-reason-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.expiry-removal-label,
+.expiry-removal-date-row > label {
+  font-weight: 600;
+}
+.expiry-removal-date-row select {
+  flex: 1 1 150px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: inherit;
+  font: inherit;
 }
