@@ -1114,16 +1114,17 @@
         dateSelect.value = expiryDateLabel;
       }
       $('expiryRemovalReasonBlock').classList.toggle('hidden', isExpiredTab || !expiryDateLabel || !availableExpiryDates.length);
-      if (!availableExpiryDates.length) {
-        document.querySelectorAll('input[name="expiryRemovalReason"]').forEach(function (radio) {
-          radio.checked = radio.value === 'expiry';
-        });
-      }
+      // Each removal starts with Expiry selected; a previous item's choice must not carry over.
+      document.querySelectorAll('input[name="expiryRemovalReason"]').forEach(function (radio) {
+        radio.checked = radio.value === 'expiry';
+      });
       $('expiredRemovalPanel').classList.remove('hidden');
       $('expiredQtyBlock').classList.remove('hidden');
       $('modalSaveBtn').classList.add('hidden');
       $('modalDeleteBtn').classList.add('hidden');
-      if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.add('hidden');
+      // Show the barcode for the item currently being processed.
+      if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.remove('hidden');
+      renderModalBarcode(row.b || '');
       if ($('modalPrice')) $('modalPrice').classList.add('hidden');
       if ($('modalNotes')) $('modalNotes').classList.add('hidden');
       $('modalExpiry').closest('.modal-expiry-editor').classList.add('hidden');
