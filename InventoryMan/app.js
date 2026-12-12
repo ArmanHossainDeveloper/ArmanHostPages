@@ -1097,7 +1097,7 @@
 
     if (mode === 'expiry') {
       $('itemModal').querySelector('.modal-card').classList.add('expiry-remove-mode');
-      $('itemModalTitle').textContent = 'Remove item';
+      $('itemModalTitle').textContent = String(row.b || '');
       $('itemModalSubtitle').textContent = info ? (info.details || 'Product details') : String(row.b || '');
       $('itemModalSubtitle').classList.add('hidden');
       if ($('modalCancelBtn')) $('modalCancelBtn').classList.add('hidden');
