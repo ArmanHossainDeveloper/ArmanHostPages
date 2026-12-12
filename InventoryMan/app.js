@@ -442,9 +442,7 @@
         renderExpiry();
       }
 
-      if (!syncQueue.length) {
-        toast('All queued changes synchronized successfully.');
-      }
+      // Successful background sync is silent; errors still show a toast.
     } catch (err) {
       // The request may have reached GAS even if its response was lost.
       // Keep the queue; batch operations are designed to be safe to replay.
