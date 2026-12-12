@@ -257,8 +257,8 @@
     } else {
       list.innerHTML = syncQueue.map(function (q, i) {
         var failed = q.status === 'failed';
-        var status = failed ? 'Failed' : 'Waiting to sync';
-        var message = failed ? (q.message || 'Sync failed') : 'Will sync automatically';
+        var status = failed ? 'Failed' : (navigator.onLine ? 'Queued' : 'Offline');
+        var message = failed ? (q.message || 'Sync failed') : (navigator.onLine ? 'Waiting for batch synchronization' : 'Saved on this device; will sync when online');
         return '<div class="sync-item ' + (failed ? 'failed' : '') + '" data-sync-index="' + i + '">' +
           '<div class="sync-item-main">' +
             '<strong>' + esc(queueLabel(q)) + '</strong>' +
@@ -330,270 +330,157 @@
   }
 
   var retryBatchRunning = false;
+  var syncRequestedWhileRunning = false;
 
-  async function retryQueueItem(i) {
-    // Any Retry button retries the complete queue, preserving its order.
-    if (!syncQueue.length || retryBatchRunning || syncRunning) return;
+  /**
+   * Send queued operations in ordered batches.
+   * Offline means queue-only: no API request is attempted.
+   * The backend accepts up to 250 operations per request.
+   */
+  async function processBatchSyncQueue() {
+    if (!S.token || !S.user || !syncQueue.length) {
+      updateBackgroundActivity();
+      return;
+    }
     if (!navigator.onLine) {
-      toast('You need an internet connection to retry synchronization.', true);
+      updateBackgroundActivity();
+      return;
+    }
+    if (retryBatchRunning || syncRunning) {
+      syncRequestedWhileRunning = true;
       return;
     }
 
+    syncRequestedWhileRunning = false;
     retryBatchRunning = true;
-    syncRunning = true; // Prevent the normal one-by-one drain from starting.
-
-    var batch = syncQueue.map(function (q) {
-      var copy = JSON.parse(JSON.stringify(q));
-      var row = S.rows.find(function (r) { return r._localId === copy.localId; });
-      // Include the current server barcode as the starting point. The backend
-      // then tracks barcode changes between operations for the same local row.
-      copy.currentBarcode = row ? (row._serverBarcode || row.sb || row.b || null) : null;
-      copy.attempts = Number(copy.attempts || 0) + 1;
-      return copy;
-    });
-
-    batch.forEach(function (q) {
-      q.status = 'pending';
-      q.message = '';
-    });
-    persistQueue();
+    syncRunning = true;
     updateBackgroundActivity();
-    openSyncQueue();
 
     try {
-      var res = await call('api_batchSync', S.token, batch);
-      if (res.error === 'AUTH') {
-        forceLogout();
-        return;
-      }
+      while (syncQueue.length && navigator.onLine) {
+        // Always process the queue head in order. Do not skip failed entries.
+        var count = Math.min(250, syncQueue.length);
+        var sourceBatch = syncQueue.slice(0, count);
+        var batch = sourceBatch.map(function (q) {
+          var copy = JSON.parse(JSON.stringify(q));
+          var row = S.rows.find(function (r) { return r._localId === copy.localId; });
+          // Seed each batch with the latest known server barcode. The backend
+          // tracks barcode changes between operations for a localId in-batch.
+          copy.currentBarcode = row
+            ? (row._serverBarcode || row.sb || row.b || null)
+            : (copy.currentBarcode || null);
+          copy.attempts = Number(copy.attempts || 0) + 1;
+          copy.status = 'pending';
+          copy.message = '';
+          return copy;
+        });
 
-      if (!res.ok) {
-        var failedIndex = Number(res.failedIndex);
-        syncQueue.forEach(function (q, index) {
-          q.status = 'failed';
-          if (index === failedIndex) {
-            q.message = res.message || res.error || 'This operation could not be applied.';
-          } else if (res.error === 'BUSY' || res.error === 'NETWORK' || res.error === 'SERVER') {
-            q.message = res.message || 'Batch synchronization could not be confirmed. Retry when connected.';
-          } else {
-            q.message = 'Batch not applied because another operation failed.';
-          }
+        sourceBatch.forEach(function (q) {
+          q.status = 'pending';
+          q.message = '';
+          q.attempts = Number(q.attempts || 0) + 1;
         });
         persistQueue();
-        toast(res.message || 'Batch synchronization failed. No queued changes were applied.', true);
-        return;
-      }
+        updateBackgroundActivity();
 
-      var results = Array.isArray(res.results) ? res.results : [];
-      if (results.length !== batch.length) {
-        // Do not clear local work if the response is incomplete or unexpected.
-        throw new Error('The server returned an incomplete batch confirmation.');
-      }
-
-      results.forEach(function (result) {
-        var row = S.rows.find(function (r) { return r._localId === result.localId; });
-        if (!row) return;
-        if (result.barcode != null) {
-          row._serverBarcode = result.barcode;
-          row.sb = result.barcode;
-          row.b = result.barcode;
+        var res;
+        try {
+          res = await call('api_batchSync', S.token, batch);
+        } catch (requestError) {
+          res = { ok: false, error: 'NETWORK', message: requestError && requestError.message };
         }
-        if (result.expiryDates != null) row.x = result.expiryDates;
-        if (result.expiredQty != null) row.expiredQty = parseExpiredQty(result.expiredQty);
-      });
 
-      syncQueue = [];
-      persist();
-      persistQueue();
-      render();
-      renderExpiry();
-      toast('All queued changes synchronized successfully.');
+        if (res && res.error === 'AUTH') {
+          forceLogout();
+          return;
+        }
+
+        if (!res || !res.ok) {
+          var failedIndex = Number(res && res.failedIndex);
+          var hasFailedIndex = Number.isInteger(failedIndex) && failedIndex >= 0 && failedIndex < count;
+          // The backend applies no writes for a validation failure. Preserve
+          // the entire current and remaining queue for a safe retry.
+          syncQueue.forEach(function (q, index) {
+            q.status = 'failed';
+            if (index < count && hasFailedIndex && index === failedIndex) {
+              q.message = (res && (res.message || res.error)) || 'This operation could not be applied.';
+            } else if (index < count && hasFailedIndex) {
+              q.message = 'Batch not applied because another operation failed.';
+            } else {
+              q.message = (res && res.message) || 'Batch synchronization could not be confirmed. Retry when connected.';
+            }
+          });
+          persistQueue();
+          toast((res && (res.message || res.error)) || 'Batch synchronization failed. Queued changes were preserved.', true);
+          return;
+        }
+
+        var results = Array.isArray(res.results) ? res.results : [];
+        if (results.length !== batch.length) {
+          throw new Error('The server returned an incomplete batch confirmation.');
+        }
+
+        // Apply confirmed server values before removing this confirmed prefix.
+        results.forEach(function (result) {
+          var row = S.rows.find(function (r) { return r._localId === result.localId; });
+          if (!row) return;
+          if (result.barcode != null) {
+            // sb/_serverBarcode describe the server-confirmed identity.
+            // Keep b/x/expiredQty untouched: they are the latest local UI
+            // values and may already include later queued edits not in this
+            // confirmed chunk (for example, when a queue exceeds 250 items).
+            row._serverBarcode = result.barcode;
+            row.sb = result.barcode;
+          }
+        });
+
+        // Only discard the exact prefix the server confirmed.
+        syncQueue.splice(0, count);
+        persist();
+        persistQueue();
+        render();
+        renderExpiry();
+      }
+
+      if (!syncQueue.length) {
+        toast('All queued changes synchronized successfully.');
+      }
     } catch (err) {
+      // The request may have reached GAS even if its response was lost.
+      // Keep the queue; batch operations are designed to be safe to replay.
       syncQueue.forEach(function (q) {
         q.status = 'failed';
-        q.message = 'Could not confirm batch synchronization. Retry safely.';
+        q.message = 'Could not confirm batch synchronization. Retry when connected.';
       });
       persistQueue();
-      toast(err && err.message ? err.message : 'Could not confirm batch synchronization.', true);
+      if (navigator.onLine) {
+        toast(err && err.message ? err.message : 'Could not confirm batch synchronization.', true);
+      }
     } finally {
       retryBatchRunning = false;
       syncRunning = false;
       persistQueue();
       updateBackgroundActivity();
-      openSyncQueue();
+      if ($('syncQueueModal') && !$('syncQueueModal').classList.contains('hidden')) openSyncQueue();
+      var runAgain = syncRequestedWhileRunning && navigator.onLine && syncQueue.length > 0;
+      syncRequestedWhileRunning = false;
+      if (runAgain) processBatchSyncQueue();
     }
   }
 
-  function markLaterRowItemsUsingServerBarcode(afterIndex, localId) {
-    syncQueue.forEach(function (later, laterIndex) {
-      if (laterIndex > afterIndex && later && later.localId === localId) {
-        later.useCurrentServerBarcode = true;
-      }
-    });
-  }
-
-  async function drainSyncQueue() {
-    if (syncRunning || !navigator.onLine) {
-      updateBackgroundActivity();
+  // Manual Retry and automatic online recovery use the same batch pipeline.
+  function retryQueueItem() {
+    if (!navigator.onLine) {
+      toast('You are offline. Changes will sync automatically when connection returns.', true);
       return;
     }
-
-    syncRunning = true;
-    updateBackgroundActivity();
-
-    try {
-      while (navigator.onLine) {
-        var index = syncQueue.findIndex(function (q) { return q.status === 'pending'; });
-        if (index === -1) break;
-
-        var q = syncQueue[index];
-        var row = S.rows.find(function (r) { return r._localId === q.localId; });
-
-        try {
-          if (q.type === 'delete') {
-            var deleteBarcode = q.oldBarcode || (row && (row._serverBarcode || row.sb)) || null;
-            if (!deleteBarcode) {
-              syncQueue.splice(index, 1);
-              persistQueue();
-              updateBackgroundActivity();
-              continue;
-            }
-
-            var deleteRes = await call('api_deleteItem', S.token, deleteBarcode);
-
-            if (deleteRes.error === 'AUTH') {
-              forceLogout();
-              return;
-            }
-
-            if (!deleteRes.ok) {
-              q.status = 'failed';
-              q.message = deleteRes.message || 'Could not remove the item.';
-              persistQueue();
-              updateBackgroundActivity();
-              break;
-            }
-
-            syncQueue.splice(index, 1);
-            persistQueue();
-            updateBackgroundActivity();
-            continue;
-          }
-
-          if (!row) {
-            removeQueueItemAt(index);
-            continue;
-          }
-
-          if (q.type === 'upsert') {
-            var oldBarcode = q.useCurrentServerBarcode
-              ? (row._serverBarcode || row.sb || null)
-              : q.oldBarcode;
-
-            var res = await call('api_upsertItem', S.token, oldBarcode, q.payload);
-
-            if (res.error === 'AUTH') {
-              forceLogout();
-              return;
-            }
-
-            if (!res.ok) {
-              q.status = 'failed';
-              q.message = res.error === 'DUP'
-                ? 'That barcode already exists on your sheet.'
-                : (res.message || 'Could not save changes.');
-              persistQueue();
-              updateBackgroundActivity();
-              break;
-            }
-
-            var confirmedBarcode = res.barcode != null ? res.barcode : q.payload.barcode;
-            row._serverBarcode = confirmedBarcode;
-            row.sb = confirmedBarcode;
-            if (confirmedBarcode) row.b = confirmedBarcode;
-            if (res.expiryDates != null) row.x = res.expiryDates;
-
-            markLaterRowItemsUsingServerBarcode(index, q.localId);
-
-            syncQueue.splice(index, 1);
-            persist();
-            persistQueue();
-            render();
-            continue;
-          }
-
-          if (q.type === 'expiryState') {
-            var expiryBarcode = q.useCurrentServerBarcode
-              ? (row._serverBarcode || row.sb || row.b || null)
-              : (q.oldBarcode || row._serverBarcode || row.sb || row.b || null);
-
-            var expiryRes = await call(
-              'api_syncExpiryState',
-              S.token,
-              expiryBarcode,
-              q.payload.expiryDates,
-              q.payload.expiredQty
-            );
-
-            if (expiryRes.error === 'AUTH') {
-              forceLogout();
-              return;
-            }
-
-            if (!expiryRes.ok) {
-              q.status = 'failed';
-              q.message = expiryRes.error === 'NOT_FOUND'
-                ? 'The item no longer exists on your sheet.'
-                : (expiryRes.message || 'Could not sync expiry changes.');
-              persistQueue();
-              updateBackgroundActivity();
-              break;
-            }
-
-            var resolvedExpiryBarcode = expiryRes.barcode || expiryBarcode || row._serverBarcode || row.sb || null;
-            row.x = expiryRes.expiryDates != null ? expiryRes.expiryDates : q.payload.expiryDates;
-            row.expiredQty = parseExpiredQty(expiryRes.expiredQty);
-            row._serverBarcode = resolvedExpiryBarcode;
-            row.sb = resolvedExpiryBarcode;
-
-            markLaterRowItemsUsingServerBarcode(index, q.localId);
-
-            syncQueue.splice(index, 1);
-            persist();
-            persistQueue();
-            render();
-            renderExpiry();
-            continue;
-          }
-
-          q.status = 'failed';
-          q.message = 'Unsupported background operation.';
-          persistQueue();
-          updateBackgroundActivity();
-          break;
-        } catch (err) {
-          q.status = 'failed';
-          q.message = err && err.message ? err.message : 'Could not sync changes.';
-          persistQueue();
-          updateBackgroundActivity();
-          break;
-        }
-      }
-    } finally {
-      syncRunning = false;
-      persistQueue();
-      updateBackgroundActivity();
-    }
+    processBatchSyncQueue();
   }
 
-  function enqueueSyncItem(item) {
-    item.id = item.id || ('sync_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
-    item.status = 'pending';
-    item.createdAt = Date.now();
-    syncQueue.push(item);
-    persistQueue();
-    updateBackgroundActivity();
-    drainSyncQueue();
+  function drainSyncQueue() {
+    // Backward-compatible entry point used by existing enqueue/boot code.
+    // There is deliberately no one-operation-at-a-time sync path anymore.
+    processBatchSyncQueue();
   }
 
   $('bgActivity').addEventListener('click', function () {
@@ -3698,11 +3585,12 @@
 
   window.addEventListener('online', function () {
     updateUserStatus();
-    drainSyncQueue();
+    processBatchSyncQueue();
   });
 
   window.addEventListener('offline', function () {
     updateUserStatus();
+    updateBackgroundActivity();
   });
 
   /* --------------------------------
