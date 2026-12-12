@@ -483,6 +483,24 @@
     processBatchSyncQueue();
   }
 
+  // Add a local change to the durable queue. This function intentionally
+  // queues first; processBatchSyncQueue() will do nothing while offline.
+  function enqueueSyncItem(item) {
+    if (!item || typeof item !== 'object') return;
+
+    item.id = item.id || ('sync_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
+    item.status = 'pending';
+    item.message = '';
+    item.createdAt = item.createdAt || Date.now();
+
+    syncQueue.push(item);
+    persistQueue();
+    updateBackgroundActivity();
+
+    // Online: batch the queue. Offline: this exits without making a request.
+    drainSyncQueue();
+  }
+
   $('bgActivity').addEventListener('click', function () {
     openSyncQueue();
   });
