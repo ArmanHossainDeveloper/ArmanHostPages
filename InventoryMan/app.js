@@ -3384,6 +3384,233 @@
   });
 
   /* --------------------------------
+     BACKUP & RESTORE
+  -------------------------------- */
+  var selectedBackupFileData = null;
+
+  function cloneBackupValue(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function backupPayload() {
+    return {
+      app: 'InventoryMan',
+      formatVersion: 1,
+      exportedAt: new Date().toISOString(),
+      exportedFor: String(S.user || ''),
+      rows: cloneBackupValue(Array.isArray(S.rows) ? S.rows : []),
+      syncQueue: cloneBackupValue(Array.isArray(syncQueue) ? syncQueue : [])
+    };
+  }
+
+  function openBackupRestore() {
+    selectedBackupFileData = null;
+    $('backupFileInput').value = '';
+    $('backupFileName').textContent = 'No backup file selected';
+    $('restoreBackupBtn').disabled = true;
+    $('backupRestoreMode').value = 'merge';
+    updateBackupRestoreHint();
+    $('userDropdown').classList.add('hidden');
+    var modal = $('backupRestoreModal');
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+  }
+
+  function closeBackupRestore() {
+    var modal = $('backupRestoreModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+    selectedBackupFileData = null;
+  }
+
+  function updateBackupRestoreHint() {
+    var modeEl = $('backupRestoreMode');
+    var hintEl = $('backupRestoreHint');
+    if (!modeEl || !hintEl) return;
+
+    var mode = modeEl.value;
+    hintEl.textContent = mode === 'replace'
+      ? 'Replace overwrites the current local inventory records and pending sync queue with the backup.'
+      : 'Merge keeps existing records, adds missing backup records and updates matching records using their local IDs or barcodes.';
+  }
+
+  function downloadInventoryBackup() {
+    try {
+      var payload = backupPayload();
+      var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      var stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      link.href = url;
+      link.download = 'InventoryMan-backup-' + stamp + '.json';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      toast('Backup downloaded successfully.');
+    } catch (err) {
+      toast('Could not create the backup file.', true);
+    }
+  }
+
+  function validateBackupPayload(data) {
+    if (!data || typeof data !== 'object' || data.app !== 'InventoryMan' || data.formatVersion !== 1) {
+      throw new Error('This is not a supported InventoryMan backup file.');
+    }
+    if (!Array.isArray(data.rows) ||
+        (data.syncQueue != null && !Array.isArray(data.syncQueue))) {
+      throw new Error('The backup file is incomplete or has an invalid format.');
+    }
+    data.rows.forEach(function (row) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) {
+        throw new Error('The backup contains an invalid inventory record.');
+      }
+    });
+    return data;
+  }
+
+  function mergeBackupRows(existingRows, backupRows) {
+    var result = existingRows.map(function (row) { return cloneBackupValue(row); });
+    var indexes = Object.create(null);
+    result.forEach(function (row, index) {
+      if (row && row._localId) indexes[String(row._localId)] = index;
+    });
+    backupRows.forEach(function (sourceRow) {
+      var row = cloneBackupValue(sourceRow);
+      ensureLocalRowId(row);
+      var key = String(row._localId);
+      if (Object.prototype.hasOwnProperty.call(indexes, key)) {
+        result[indexes[key]] = row;
+      } else {
+        indexes[key] = result.length;
+        result.push(row);
+      }
+    });
+    return result;
+  }
+
+  function mergeBackupMaster(existingMaster, backupMaster) {
+    var current = normalizeMaster(cloneBackupValue(existingMaster || emptyMaster()));
+    var incoming = normalizeMaster(cloneBackupValue(backupMaster || emptyMaster()));
+    var merged = {
+      vendors: Object.assign({}, current.vendors || {}, incoming.vendors || {}),
+      categories: Object.assign({}, current.categories || {}, incoming.categories || {}),
+      returnability: Object.assign({}, current.returnability || {}, incoming.returnability || {}),
+      products: (current.products || []).map(function (product) { return cloneBackupValue(product); })
+    };
+    var productIndexes = Object.create(null);
+    merged.products.forEach(function (product, index) {
+      if (Array.isArray(product) && product[1] != null && String(product[1]).trim()) {
+        productIndexes[String(product[1]).trim().toLowerCase()] = index;
+      }
+    });
+    (incoming.products || []).forEach(function (product) {
+      var copy = cloneBackupValue(product);
+      var key = Array.isArray(copy) && copy[1] != null ? String(copy[1]).trim().toLowerCase() : '';
+      if (key && Object.prototype.hasOwnProperty.call(productIndexes, key)) {
+        merged.products[productIndexes[key]] = copy;
+      } else {
+        if (key) productIndexes[key] = merged.products.length;
+        merged.products.push(copy);
+      }
+    });
+    return merged;
+  }
+
+  function mergeBackupQueue(existingQueue, backupQueue) {
+    var result = (existingQueue || []).map(function (item) { return cloneBackupValue(item); });
+    var seen = Object.create(null);
+    result.forEach(function (item) { seen[JSON.stringify(item)] = true; });
+    (backupQueue || []).forEach(function (item) {
+      var copy = cloneBackupValue(item);
+      var key = JSON.stringify(copy);
+      if (!seen[key]) {
+        seen[key] = true;
+        result.push(copy);
+      }
+    });
+    return result;
+  }
+
+  function applyBackupRestore() {
+    if (!selectedBackupFileData) return toast('Choose a backup file first.', true);
+    var mode = $('backupRestoreMode').value;
+    var nextRows = mode === 'replace'
+      ? selectedBackupFileData.rows.map(function (row) {
+          var copy = cloneBackupValue(row);
+          ensureLocalRowId(copy);
+          return copy;
+        })
+      : mergeBackupRows(S.rows, selectedBackupFileData.rows);
+    var nextQueue = mode === 'replace'
+      ? (selectedBackupFileData.syncQueue || []).map(function (item) { return cloneBackupValue(item); })
+      : mergeBackupQueue(syncQueue, selectedBackupFileData.syncQueue || []);
+    var oldRows = localStorage.getItem(K.rows);
+    var oldQueue = localStorage.getItem(syncQueueKey());
+    try {
+      localStorage.setItem(K.rows, JSON.stringify(nextRows));
+      localStorage.setItem(syncQueueKey(), JSON.stringify(nextQueue));
+    } catch (err) {
+      try {
+        if (oldRows == null) localStorage.removeItem(K.rows);
+        else localStorage.setItem(K.rows, oldRows);
+        if (oldQueue == null) localStorage.removeItem(syncQueueKey());
+        else localStorage.setItem(syncQueueKey(), oldQueue);
+      } catch (rollbackError) {}
+      return toast('Restore failed. Your existing data was kept. The backup may be too large for this device.', true);
+    }
+
+    S.rows = nextRows;
+    S.master = nextMaster;
+    syncQueue = nextQueue;
+    masterLookupProductsRef = null;
+    storeViewDirty = true;
+    closeBackupRestore();
+    render();
+    renderExpiry();
+    renderExpirySubmission();
+    updateBackgroundActivity();
+    toast(mode === 'replace' ? 'Backup restored. Existing local data was replaced.' : 'Backup merged with existing data.');
+    if (navigator.onLine && syncQueue.length) drainSyncQueue();
+  }
+
+  $('backupRestoreBtn').onclick = openBackupRestore;
+  $('downloadBackupBtn').onclick = downloadInventoryBackup;
+  $('chooseBackupFileBtn').onclick = function () { $('backupFileInput').click(); };
+  $('backupRestoreMode').addEventListener('change', updateBackupRestoreHint);
+  $('restoreBackupBtn').onclick = applyBackupRestore;
+  $('backupRestoreModal').addEventListener('click', function (e) {
+    if (e.target.matches('[data-backup-close]')) closeBackupRestore();
+  });
+  $('backupFileInput').addEventListener('change', function () {
+    var file = this.files && this.files[0];
+    selectedBackupFileData = null;
+    $('restoreBackupBtn').disabled = true;
+    if (!file) {
+      $('backupFileName').textContent = 'No backup file selected';
+      return;
+    }
+    $('backupFileName').textContent = file.name;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        selectedBackupFileData = validateBackupPayload(JSON.parse(String(reader.result || '')));
+        $('restoreBackupBtn').disabled = false;
+        $('backupFileName').textContent = file.name + ' · Backup file ready';
+      } catch (err) {
+        $('backupFileName').textContent = file.name + ' · Invalid backup';
+        toast(err.message || 'Could not read the backup file.', true);
+      }
+    };
+    reader.onerror = function () {
+      $('backupFileName').textContent = file.name + ' · Could not read file';
+      toast('Could not read the selected backup file.', true);
+    };
+    reader.readAsText(file);
+  });
+
+  /* --------------------------------
      LOGIN / LOGOUT
   -------------------------------- */
 

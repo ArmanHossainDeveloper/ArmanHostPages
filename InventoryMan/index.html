@@ -55,6 +55,7 @@
               <div id="userDropdown" class="dropdown hidden">
                 <button id="syncBtn" class="dropdown-item">⟳ Refresh DB</button>
                 <button id="refreshStoreBtn" class="dropdown-item">↻ Refresh Store</button>
+                <button id="backupRestoreBtn" class="dropdown-item">⇅ Backup&Restore</button>
                 <button id="logoutBtn" class="dropdown-item logout-item">Log out</button>
               </div>
             </div>
@@ -329,6 +330,43 @@
     <div class="modal-backdrop" data-search-details-close></div>
     <div class="modal-card search-details-card" role="dialog" aria-modal="true" aria-labelledby="searchDetailsTitle">
       <div id="searchDetailsContent" class="search-details-content"></div>
+    </div>
+  </div>
+
+  <!-- BACKUP & RESTORE -->
+  <div id="backupRestoreModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-backup-close></div>
+    <div class="modal-card backup-restore-card" role="dialog" aria-modal="true" aria-labelledby="backupRestoreTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="backupRestoreTitle">Backup & Restore</h2>
+        </div>
+        <button type="button" class="modal-close" data-backup-close aria-label="Close">×</button>
+      </div>
+
+      <section class="backup-section">
+        <h3>Backup</h3>
+        <button type="button" id="downloadBackupBtn" class="primary">↓ Download Backup</button>
+      </section>
+
+      <section class="backup-section">
+        <h3>Restore</h3>
+        <input type="file" id="backupFileInput" accept=".json,application/json" hidden>
+        <button type="button" id="chooseBackupFileBtn">Choose Backup File</button>
+        <div id="backupFileName" class="backup-file-name">No backup file selected</div>
+        <label class="backup-mode-label" for="backupRestoreMode">Restore mode</label>
+        <select id="backupRestoreMode" class="backup-mode-select">
+          <option value="merge">Merge with existing data</option>
+          <option value="replace">Replace existing data</option>
+        </select>
+        <p id="backupRestoreHint" class="backup-restore-hint"></p>
+        <button type="button" id="restoreBackupBtn" class="primary" disabled>Restore Backup</button>
+      </section>
+
+      <div class="modal-actions">
+        <span class="modal-actions-spacer"></span>
+        <button type="button" data-backup-close>Close</button>
+      </div>
     </div>
   </div>
 

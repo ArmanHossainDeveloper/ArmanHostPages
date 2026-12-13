@@ -2575,3 +2575,129 @@ body:has(#appView.search-results-mode) { height: 100dvh; }
   color: inherit;
   font: inherit;
 }
+
+
+/* BACKUP & RESTORE */
+.backup-restore-card {
+  width: min(520px, calc(var(--visual-viewport-width, 100vw) - 36px));
+}
+.backup-section {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 13px;
+  margin-top: 12px;
+}
+.backup-section h3 {
+  margin: 0 0 5px;
+  font-size: 13px;
+}
+.backup-section p {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  opacity: .72;
+}
+.backup-file-name {
+  margin: 8px 0 12px;
+  font-size: 11px;
+  opacity: .7;
+  overflow-wrap: anywhere;
+}
+.backup-mode-label {
+  display: block;
+  margin: 10px 0 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.backup-mode-select {
+  width: 100%;
+  min-height: 38px;
+}
+.backup-restore-hint {
+  margin: 7px 0 10px;
+  font-size: 11px;
+  line-height: 1.4;
+  opacity: .7;
+}
+#restoreBackupBtn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+
+/* Backup & Restore: compact, fully rounded dialog on desktop and mobile. */
+#backupRestoreModal {
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+#backupRestoreModal .backup-restore-card {
+  position: relative;
+  inset: auto;
+  transform: none;
+  width: min(420px, calc(100vw - 24px));
+  max-width: 420px;
+  max-height: calc(var(--visual-viewport-height, 100dvh) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+  border-radius: 18px;
+  padding: 16px;
+  margin: auto;
+}
+#backupRestoreModal .modal-head {
+  align-items: center;
+  margin-bottom: 12px;
+}
+#backupRestoreModal .modal-head h2 {
+  font-size: 16px;
+}
+#backupRestoreModal .backup-section {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 14px;
+}
+#backupRestoreModal .backup-section h3 {
+  margin: 0 0 9px;
+  font-size: 13px;
+}
+#backupRestoreModal .backup-section button {
+  width: 100%;
+  min-height: 42px;
+  border-radius: 11px;
+}
+#backupRestoreModal .backup-file-name {
+  margin: 7px 0 10px;
+  min-height: 14px;
+}
+#backupRestoreModal .backup-mode-label {
+  margin-top: 8px;
+}
+#backupRestoreModal .backup-mode-select {
+  min-height: 42px;
+  border-radius: 11px;
+  padding: 0 10px;
+}
+#backupRestoreModal .modal-actions {
+  margin-top: 12px;
+}
+#backupRestoreModal .modal-actions button {
+  min-width: 88px;
+  border-radius: 11px;
+}
+@media (max-width: 600px) {
+  #backupRestoreModal {
+    align-items: center;
+    padding: 12px;
+  }
+  #backupRestoreModal .backup-restore-card {
+    width: min(420px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    max-height: calc(var(--visual-viewport-height, 100dvh) - 24px);
+    border-radius: 18px;
+    padding: 14px;
+    margin: auto;
+  }
+}
