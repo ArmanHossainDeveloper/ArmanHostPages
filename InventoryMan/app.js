@@ -3393,13 +3393,27 @@
   }
 
   function backupPayload() {
+    // STORE DATA ARRAY
+    // Column order (documented here, not stored as a header row):
+    // barcode, price, name, expiryDates, expiredQtyJson.
+    var storeData = [];
+
+    (Array.isArray(S.rows) ? S.rows : []).forEach(function (row) {
+      storeData.push([
+        String(row.b || ''),
+        row.p == null ? '' : row.p,
+        row.n == null ? '' : row.n,
+        row.x == null ? '' : row.x,
+        JSON.stringify(row.expiredQty || {})
+      ]);
+    });
+
     return {
       app: 'InventoryMan',
-      formatVersion: 1,
+      formatVersion: 4,
       exportedAt: new Date().toISOString(),
       exportedFor: String(S.user || ''),
-      rows: cloneBackupValue(Array.isArray(S.rows) ? S.rows : []),
-      syncQueue: cloneBackupValue(Array.isArray(syncQueue) ? syncQueue : [])
+      storeData: storeData
     };
   }
 
@@ -3431,8 +3445,8 @@
 
     var mode = modeEl.value;
     hintEl.textContent = mode === 'replace'
-      ? 'Replace overwrites the current local inventory records and pending sync queue with the backup.'
-      : 'Merge keeps existing records, adds missing backup records and updates matching records using their local IDs or barcodes.';
+      ? 'Replace queues individual deletes for existing sheet rows, then queues every backup row to be restored.'
+      : 'Merge updates matching rows by barcode, adds new rows, and queues the backup rows to sync.';
   }
 
   function downloadInventoryBackup() {
@@ -3455,124 +3469,193 @@
   }
 
   function validateBackupPayload(data) {
-    if (!data || typeof data !== 'object' || data.app !== 'InventoryMan' || data.formatVersion !== 1) {
-      throw new Error('This is not a supported InventoryMan backup file.');
+    if (!data || typeof data !== 'object' || data.app !== 'InventoryMan' || data.formatVersion !== 4) {
+      throw new Error('This is not a current InventoryMan backup file (format version 4).');
     }
-    if (!Array.isArray(data.rows) ||
-        (data.syncQueue != null && !Array.isArray(data.syncQueue))) {
+    if (!Array.isArray(data.storeData)) {
       throw new Error('The backup file is incomplete or has an invalid format.');
     }
-    data.rows.forEach(function (row) {
-      if (!row || typeof row !== 'object' || Array.isArray(row)) {
-        throw new Error('The backup contains an invalid inventory record.');
+
+    data.storeData.forEach(function (row) {
+      if (!Array.isArray(row) || row.length !== 5 || !String(row[0] || '').trim()) {
+        throw new Error('The backup contains an inventory record without a valid barcode.');
+      }
+      try {
+        var expired = JSON.parse(String(row[4] || '{}'));
+        if (!expired || typeof expired !== 'object' || Array.isArray(expired)) throw new Error();
+      } catch (e) {
+        throw new Error('The backup contains invalid expired-quantity data.');
       }
     });
     return data;
   }
 
-  function mergeBackupRows(existingRows, backupRows) {
+  function backupStoreRowsToObjects(storeData) {
+    return storeData.map(function (cells) {
+      var barcode = String(cells[0] || '').trim();
+      return {
+        b: barcode,
+        p: cells[1],
+        n: cells[2],
+        x: cells[3] == null ? '' : cells[3],
+        expiredQty: JSON.parse(String(cells[4] || '{}')),
+        sb: null,
+        _serverBarcode: null,
+        editing: false
+      };
+    });
+  }
+
+  function mergeBackupRowsByBarcode(existingRows, backupRows) {
     var result = existingRows.map(function (row) { return cloneBackupValue(row); });
     var indexes = Object.create(null);
+
     result.forEach(function (row, index) {
-      if (row && row._localId) indexes[String(row._localId)] = index;
+      var barcode = String(row && row.b || '').trim();
+      if (barcode) indexes[barcode] = index;
     });
+
     backupRows.forEach(function (sourceRow) {
       var row = cloneBackupValue(sourceRow);
-      ensureLocalRowId(row);
-      var key = String(row._localId);
-      if (Object.prototype.hasOwnProperty.call(indexes, key)) {
-        result[indexes[key]] = row;
+      var barcode = String(row.b || '').trim();
+      if (!barcode) throw new Error('Cannot merge an inventory record without a barcode.');
+
+      if (Object.prototype.hasOwnProperty.call(indexes, barcode)) {
+        // Preserve the existing local and server identity for a barcode match.
+        var existing = result[indexes[barcode]];
+        if (existing._localId) row._localId = existing._localId;
+        row.sb = existing._serverBarcode || existing.sb || null;
+        row._serverBarcode = existing._serverBarcode || existing.sb || null;
+        result[indexes[barcode]] = row;
       } else {
-        indexes[key] = result.length;
+        ensureLocalRowId(row);
+        indexes[barcode] = result.length;
         result.push(row);
       }
     });
+
+    result.forEach(function (row) { ensureLocalRowId(row); });
     return result;
   }
 
-  function mergeBackupMaster(existingMaster, backupMaster) {
-    var current = normalizeMaster(cloneBackupValue(existingMaster || emptyMaster()));
-    var incoming = normalizeMaster(cloneBackupValue(backupMaster || emptyMaster()));
-    var merged = {
-      vendors: Object.assign({}, current.vendors || {}, incoming.vendors || {}),
-      categories: Object.assign({}, current.categories || {}, incoming.categories || {}),
-      returnability: Object.assign({}, current.returnability || {}, incoming.returnability || {}),
-      products: (current.products || []).map(function (product) { return cloneBackupValue(product); })
-    };
-    var productIndexes = Object.create(null);
-    merged.products.forEach(function (product, index) {
-      if (Array.isArray(product) && product[1] != null && String(product[1]).trim()) {
-        productIndexes[String(product[1]).trim().toLowerCase()] = index;
-      }
-    });
-    (incoming.products || []).forEach(function (product) {
-      var copy = cloneBackupValue(product);
-      var key = Array.isArray(copy) && copy[1] != null ? String(copy[1]).trim().toLowerCase() : '';
-      if (key && Object.prototype.hasOwnProperty.call(productIndexes, key)) {
-        merged.products[productIndexes[key]] = copy;
-      } else {
-        if (key) productIndexes[key] = merged.products.length;
-        merged.products.push(copy);
-      }
-    });
-    return merged;
+  function makeRestoreQueueItem(item) {
+    item.id = item.id || ('sync_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10));
+    item.status = 'pending';
+    item.message = '';
+    item.createdAt = Date.now();
+    return item;
   }
 
-  function mergeBackupQueue(existingQueue, backupQueue) {
-    var result = (existingQueue || []).map(function (item) { return cloneBackupValue(item); });
+  function makeRestoreUpsert(row, queueBefore) {
+    ensureLocalRowId(row);
+    var hasEarlierOperation = (queueBefore || []).some(function (item) {
+      return item && item.localId === row._localId && item.status !== 'failed';
+    });
+    return makeRestoreQueueItem({
+      type: 'upsert',
+      localId: row._localId,
+      oldBarcode: row._serverBarcode || row.sb || null,
+      useCurrentServerBarcode: hasEarlierOperation,
+      payload: {
+        barcode: String(row.b || '').trim(),
+        price: row.p == null ? '' : row.p,
+        notes: row.n == null ? '' : row.n,
+        expiryDates: row.x || ''
+      }
+    });
+  }
+
+  function makeReplaceDeleteQueue(existingRows, existingQueue) {
+    var deletes = [];
     var seen = Object.create(null);
-    result.forEach(function (item) { seen[JSON.stringify(item)] = true; });
-    (backupQueue || []).forEach(function (item) {
-      var copy = cloneBackupValue(item);
-      var key = JSON.stringify(copy);
-      if (!seen[key]) {
-        seen[key] = true;
-        result.push(copy);
-      }
+
+    function addDelete(barcode, localId) {
+      barcode = String(barcode || '').trim();
+      if (!barcode || seen[barcode]) return;
+      seen[barcode] = true;
+      deletes.push(makeRestoreQueueItem({
+        type: 'delete',
+        localId: localId || ('restore_delete_' + barcode),
+        oldBarcode: barcode,
+        currentBarcode: barcode
+      }));
+    }
+
+    // Include current local rows that have a server-side identity.
+    (existingRows || []).forEach(function (row) {
+      addDelete(row && (row._serverBarcode || row.sb), row && row._localId);
     });
-    return result;
+
+    // A row already removed locally may still have a queued server delete.
+    // Carry that delete into replace so it is not lost when the old queue is reset.
+    (existingQueue || []).forEach(function (item) {
+      if (item && item.type === 'delete') addDelete(item.oldBarcode || item.currentBarcode, item.localId);
+    });
+
+    return deletes;
   }
 
   function applyBackupRestore() {
     if (!selectedBackupFileData) return toast('Choose a backup file first.', true);
-    var mode = $('backupRestoreMode').value;
-    var nextRows = mode === 'replace'
-      ? selectedBackupFileData.rows.map(function (row) {
-          var copy = cloneBackupValue(row);
-          ensureLocalRowId(copy);
-          return copy;
-        })
-      : mergeBackupRows(S.rows, selectedBackupFileData.rows);
-    var nextQueue = mode === 'replace'
-      ? (selectedBackupFileData.syncQueue || []).map(function (item) { return cloneBackupValue(item); })
-      : mergeBackupQueue(syncQueue, selectedBackupFileData.syncQueue || []);
-    var oldRows = localStorage.getItem(K.rows);
-    var oldQueue = localStorage.getItem(syncQueueKey());
-    try {
-      localStorage.setItem(K.rows, JSON.stringify(nextRows));
-      localStorage.setItem(syncQueueKey(), JSON.stringify(nextQueue));
-    } catch (err) {
-      try {
-        if (oldRows == null) localStorage.removeItem(K.rows);
-        else localStorage.setItem(K.rows, oldRows);
-        if (oldQueue == null) localStorage.removeItem(syncQueueKey());
-        else localStorage.setItem(syncQueueKey(), oldQueue);
-      } catch (rollbackError) {}
-      return toast('Restore failed. Your existing data was kept. The backup may be too large for this device.', true);
-    }
 
-    S.rows = nextRows;
-    S.master = nextMaster;
-    syncQueue = nextQueue;
-    masterLookupProductsRef = null;
-    storeViewDirty = true;
-    closeBackupRestore();
-    render();
-    renderExpiry();
-    renderExpirySubmission();
-    updateBackgroundActivity();
-    toast(mode === 'replace' ? 'Backup restored. Existing local data was replaced.' : 'Backup merged with existing data.');
-    if (navigator.onLine && syncQueue.length) drainSyncQueue();
+    try {
+      var mode = $('backupRestoreMode').value;
+      var backupRows = backupStoreRowsToObjects(selectedBackupFileData.storeData);
+      var nextRows;
+      var nextQueue;
+
+      if (mode === 'replace') {
+        nextRows = backupRows;
+        nextRows.forEach(function (row) { ensureLocalRowId(row); });
+        // Queue individual server deletes first, followed by every restored row.
+        // The batch processor preserves queue order, including across 250-item batches.
+        nextQueue = makeReplaceDeleteQueue(S.rows, syncQueue);
+        backupRows.forEach(function (row) { nextQueue.push(makeRestoreUpsert(row)); });
+      } else {
+        nextRows = mergeBackupRowsByBarcode(S.rows, backupRows);
+        nextQueue = (syncQueue || []).map(function (item) { return cloneBackupValue(item); });
+        // Every imported row is queued, whether it was added or updated by barcode.
+        backupRows.forEach(function (backupRow) {
+          var merged = nextRows.find(function (row) {
+            return String(row && row.b || '').trim() === String(backupRow.b || '').trim();
+          });
+          if (merged) nextQueue.push(makeRestoreUpsert(merged, nextQueue));
+        });
+      }
+
+      var oldRows = localStorage.getItem(K.rows);
+      var oldQueue = localStorage.getItem(syncQueueKey());
+
+      try {
+        localStorage.setItem(K.rows, JSON.stringify(nextRows));
+        localStorage.setItem(syncQueueKey(), JSON.stringify(nextQueue));
+      } catch (err) {
+        try {
+          if (oldRows == null) localStorage.removeItem(K.rows);
+          else localStorage.setItem(K.rows, oldRows);
+          if (oldQueue == null) localStorage.removeItem(syncQueueKey());
+          else localStorage.setItem(syncQueueKey(), oldQueue);
+        } catch (rollbackError) {}
+        return toast('Restore failed. Your existing application data was kept. The backup may be too large for this device.', true);
+      }
+
+      S.rows = nextRows;
+      syncQueue = nextQueue;
+      storeViewDirty = true;
+      searchRowsRef = null;
+      closeBackupRestore();
+      render();
+      renderExpiry();
+      renderExpirySubmission();
+      updateBackgroundActivity();
+      toast(mode === 'replace'
+        ? 'Replace queued server deletes and backup rows for batch synchronization.'
+        : 'Backup merged by barcode and queued for batch synchronization.');
+      if (navigator.onLine && syncQueue.length) drainSyncQueue();
+    } catch (err) {
+      console.error('Backup restore failed:', err);
+      toast('Restore failed: ' + (err && err.message ? err.message : 'Unexpected error.'), true);
+    }
   }
 
   $('backupRestoreBtn').onclick = openBackupRestore;
