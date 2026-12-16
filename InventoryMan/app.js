@@ -1119,7 +1119,9 @@
       $('expiredRemovalPanel').classList.remove('hidden');
       $('expiredQtyBlock').classList.remove('hidden');
       $('modalSaveBtn').classList.add('hidden');
-      $('modalDeleteBtn').classList.add('hidden');
+      $('modalDeleteBtn').classList.remove('hidden');
+      $('modalDeleteBtn').disabled = false;
+      $('modalDeleteBtn').textContent = 'Remove';
       // Show the barcode for the item currently being processed.
       if ($('modalBarcodeWrap')) $('modalBarcodeWrap').classList.remove('hidden');
       renderModalBarcode(row.b || '');
@@ -1245,7 +1247,12 @@
   }
 
   $('modalDeleteBtn').onclick = function () {
-    if (!modalState.row || modalState.mode !== 'store') return;
+    if (!modalState.row) return;
+    if (modalState.mode === 'expiry') {
+      removeFromExpiryModal();
+      return;
+    }
+    if (modalState.mode !== 'store') return;
     removeStoreItem(modalState.row);
   };
 
