@@ -1367,8 +1367,12 @@
     if (!r) return;
 
     var raw = String(($('modalRemoveQty') && $('modalRemoveQty').value) || '').trim();
+    var isExpiredTab = expiryRange === 'expired';
+    var selectedReason = document.querySelector('input[name="expiryRemovalReason"]:checked');
+    var removalReason = selectedReason ? selectedReason.value : 'expiry';
+    var isSold = !isExpiredTab && removalReason === 'sold';
     var qty = Number(raw);
-    if (!raw || !isFinite(qty) || qty <= 0 || Math.floor(qty) !== qty) {
+    if (!isSold && (!raw || !isFinite(qty) || qty <= 0 || Math.floor(qty) !== qty)) {
       return toast('Enter a whole quantity greater than zero', true);
     }
 
@@ -1376,7 +1380,6 @@
     var selectedExpiryDate = dateSelect && dateSelect.value ? dateSelect.value : null;
     if (!selectedExpiryDate) return toast('Select an expiry date', true);
 
-    var isExpiredTab = expiryRange === 'expired';
     var qtyByDate = parseExpiredQty(r.expiredQty);
     var currentDates = parseExpiryDates(r.x).map(function (x) { return x.label; });
     var nextDates = currentDates.slice();
@@ -1388,14 +1391,14 @@
       if (remaining > 0) qtyByDate[selectedExpiryDate] = remaining;
       else delete qtyByDate[selectedExpiryDate];
     } else {
-      var selectedReason = document.querySelector('input[name="expiryRemovalReason"]:checked');
-      var removalReason = selectedReason ? selectedReason.value : 'expiry';
       if (currentDates.indexOf(selectedExpiryDate) === -1) {
         return toast('That expiry date is no longer in the local record', true);
       }
-      qtyByDate[selectedExpiryDate] = (Number(qtyByDate[selectedExpiryDate]) || 0) + qty;
-      // Only EXPIRY removes the date from My Store. DAMAGED leaves it there.
-      if (removalReason === 'expiry') {
+      if (!isSold) {
+        qtyByDate[selectedExpiryDate] = (Number(qtyByDate[selectedExpiryDate]) || 0) + qty;
+      }
+      // EXPIRY and SOLD remove the date from My Store; DAMAGED leaves it there.
+      if (removalReason === 'expiry' || isSold) {
         nextDates = nextDates.filter(function (date) { return date !== selectedExpiryDate; });
       }
     }
