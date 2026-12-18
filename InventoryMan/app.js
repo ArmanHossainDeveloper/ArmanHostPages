@@ -4161,7 +4161,7 @@
           '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(info ? info.sku : '', info ? info.details : '')) + '</div>' +
           '<div class="store-card-row store-card-row-3">' + esc(joinWithDash(vendorCode, vendorText)) + '</div>' +
           '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
-          '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong>' + (dateText ? '<span> pcs - ' + esc(dateText) + '</span>' : '') + '</div>' +
+          '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong><strong> pcs</strong>' + (dateText ? '<span> - ' + esc(dateText) + '</span>' : '') + '</div>' +
           '</article>';
       }).join('') : '<div class="sprs-editor-empty"></div>') + '</div>';  }
   function sprsRender() {
