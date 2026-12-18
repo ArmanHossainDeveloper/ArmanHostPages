@@ -3042,6 +3042,7 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
   font-size:13px; cursor:pointer;
 }
 #appView.sprs-mode #sprsTab .sprs-more-menu button:hover { background:rgba(127,127,127,.12); }
+#appView.sprs-mode #sprsTab .sprs-more-menu button.is-active { background:var(--accent); color:#fff; font-weight:600; }
 #appView.sprs-mode #sprsTab .sprs-more-menu button:disabled { opacity:.45; cursor:not-allowed; }
 
 
@@ -3071,7 +3072,9 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
 #appView.sprs-mode #sprsTab .sprs-item-card { position:relative; cursor:pointer; padding:11px 14px; margin-bottom:8px; }
 #appView.sprs-mode #sprsTab .sprs-item-card:active { transform:scale(.995); }
 #appView.sprs-mode #sprsTab .sprs-item-card .sprs-remove-line { position:absolute; right:8px; top:7px; width:27px; height:27px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--card); color:#b42318; font-size:17px; line-height:25px; text-align:center; }
-#appView.sprs-mode #sprsTab .sprs-item-card .store-card-row-1 { padding-right:30px; }
+#appView.sprs-mode #sprsTab .sprs-item-card .store-card-row-1 { padding-right:0; align-items:center; }
+#appView.sprs-mode #sprsTab .sprs-item-card .sprs-item-check { flex:0 0 auto; width:18px; height:18px; margin:0 0 0 8px; cursor:pointer; accent-color:var(--accent); }
+#appView.sprs-mode #sprsTab .sprs-item-card.sprs-item-checked { background:#eeeeee; }
 
 
 
@@ -3164,4 +3167,60 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
 }
 #appView.sprs-mode #sprsTab .sprs-item-card .sprs-qty-date span {
   font-weight: 400;
+}
+
+
+  /* SPRS totals strip: compact 25px summary at the end of the item list. */
+  .sprs-status-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    height: 25px;
+    min-height: 25px;
+    padding: 0 8px;
+    border-top: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 10px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .sprs-status-bar strong {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  @media (max-width: 420px) {
+    .sprs-status-bar {
+      gap: 5px;
+      padding: 0 5px;
+      font-size: 9px;
+    }
+  }
+
+
+/* SPRS: keep the totals/status strip fixed at the bottom of the editor,
+   while only the item list scrolls. */
+#appView.sprs-mode #sprsTab .sprs-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.sprs-mode #sprsTab .sprs-entry-barcode-row {
+  flex: 0 0 auto;
+}
+#appView.sprs-mode #sprsTab .sprs-lines-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+#appView.sprs-mode #sprsTab .sprs-status-bar {
+  flex: 0 0 25px;
+  margin-top: 0;
+  border-top: 1px solid var(--line);
 }

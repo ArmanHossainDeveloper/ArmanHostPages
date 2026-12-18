@@ -1576,7 +1576,7 @@
 
     return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '" data-vkey="' + esc(storeRowKey(r, i)) + '">' +
       '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(r.b || '') + '</span>' +
-      (priceText ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '</div>' +
+      (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '</div>' +
       '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(sku(r.b), details(r.b))) + '</div>' +
       '<div class="store-card-row store-card-row-3">' + esc(joinWithDash(vendorCode, vendorNameText)) + '</div>' +
       '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
@@ -3457,7 +3457,8 @@
             sprsEntries.push([
               Number(doc.id),
               Number(line.qty || 0),
-              Array.isArray(line.dates) ? line.dates.slice() : []
+              Array.isArray(line.dates) ? line.dates.slice() : [],
+              line.price == null ? '' : String(line.price)
             ]);
           }
         });
@@ -3474,7 +3475,7 @@
 
     return {
       app: 'InventoryMan',
-      formatVersion: 5,
+      formatVersion: 6,
       exportedAt: new Date().toISOString(),
       exportedFor: String(S.user || ''),
       storeData: storeData,
@@ -3536,7 +3537,7 @@
   }
 
   function validateBackupPayload(data) {
-    if (!data || typeof data !== 'object' || data.app !== 'InventoryMan' || data.formatVersion !== 5) {
+    if (!data || typeof data !== 'object' || data.app !== 'InventoryMan' || data.formatVersion !== 6) {
       throw new Error('This is not a current InventoryMan backup file (format version 5).');
     }
     if (!Array.isArray(data.storeData)) {
@@ -3556,7 +3557,7 @@
       try {
         var sprsEntries = JSON.parse(String(row[5] || '[]'));
         if (!Array.isArray(sprsEntries) || sprsEntries.some(function (entry) {
-          return !Array.isArray(entry) || entry.length !== 3 || !Number.isInteger(Number(entry[0])) || !Array.isArray(entry[2]);
+          return !Array.isArray(entry) || entry.length !== 4 || !Number.isInteger(Number(entry[0])) || !Array.isArray(entry[2]);
         })) throw new Error();
       } catch (e) {
         throw new Error('The backup contains invalid SPRS barcode data.');
@@ -3701,7 +3702,7 @@
         if (!doc) throw new Error('SPRS barcode data refers to a missing document.');
         doc.lines.push({
           barcode: barcode,
-          price: '',
+          price: entry[3] == null ? '' : String(entry[3]),
           qty: entry[1] == null ? '' : String(entry[1]),
           dates: entry[2].map(String)
         });
@@ -4087,6 +4088,11 @@
   var sprsActiveDocsByType = load('inv_sprs_active_docs_v1', {});
   if (!sprsActiveDocsByType || typeof sprsActiveDocsByType !== 'object' || Array.isArray(sprsActiveDocsByType)) sprsActiveDocsByType = {};
   var sprsDocs = load('inv_sprs_documents_v1', []);
+  // Display-only price modifiers; in-memory state resets to OFF on every reload.
+  var sprsDisplayPriceWithVat = false;
+  var sprsDisplayTotalPricePerUnit = false;
+  // Volatile SPRS item checkmarks; intentionally not persisted.
+  var sprsCheckedItems = Object.create(null);
   if (!Array.isArray(sprsDocs)) sprsDocs = [];
   // Normalize legacy SPRS items into the intentionally minimal local schema:
   // barcode, price, qty, and dates only. Never import My Store pricing.
@@ -4164,11 +4170,16 @@
     sprsDocs.forEach(function (doc) {
       (doc.lines || []).forEach(function (line) {
         if (String(line.barcode || '').trim() === barcode) {
-          entries.push([Number(doc.id), Number(line.qty || 0), Array.isArray(line.dates) ? line.dates.slice() : []]);
+          entries.push([
+            Number(doc.id),
+            line.price == null ? '' : String(line.price),
+            line.qty == null ? '' : String(line.qty),
+            Array.isArray(line.dates) ? line.dates.map(String) : []
+          ]);
         }
       });
     });
-    sprsQueueOperation('sprsBarcode', { barcode: barcode, entries: entries }, 'barcode_' + barcode);
+    sprsQueueOperation('sprsBarcode', { barcode: barcode, data: JSON.stringify(entries) }, 'barcode_' + barcode);
   }
   async function sprsPullFromServer() {
     if (!S.token || !S.user) return;
@@ -4191,12 +4202,15 @@
     var barcodeMap = response.barcodes && typeof response.barcodes === 'object' ? response.barcodes : {};
     Object.keys(barcodeMap).forEach(function (barcode) {
       (Array.isArray(barcodeMap[barcode]) ? barcodeMap[barcode] : []).forEach(function (entry) {
-        var doc = entry && byId[String(entry[0])];
+        if (!Array.isArray(entry) || entry.length !== 4) return;
+        // Canonical SPRS row: [docID, price, qty, dates].
+        var doc = byId[String(entry[0])];
         if (!doc) return;
         doc.lines.push({
-          barcode: barcode, price: '',
-          qty: entry[1] == null ? '' : String(entry[1]),
-          dates: Array.isArray(entry[2]) ? entry[2].map(String) : []
+          barcode: barcode,
+          price: entry[1] == null ? '' : String(entry[1]),
+          qty: entry[2] == null ? '' : String(entry[2]),
+          dates: Array.isArray(entry[3]) ? entry[3].map(String) : []
         });
       });
     });
@@ -4228,8 +4242,46 @@
       return '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>';
     }).join('');
     select.value = docs.some(function (d) { return d.id === sprsActiveDocId; }) ? sprsActiveDocId : '';
-    ['sprsEditDocNameBtn','sprsSaveDocBtn','sprsDeleteDocBtn'].forEach(function (id) { var b = $(id); if (b) b.disabled = !sprsActiveDocId; });
+    ['sprsEditDocNameBtn','sprsSubmitDocBtn','sprsDeleteDocBtn'].forEach(function (id) { var b = $(id); if (b) b.disabled = !sprsActiveDocId; });
   }
+  function sprsSummaryMarkup(lines) {
+    lines = Array.isArray(lines) ? lines : [];
+    var beforeVat = 0;
+    lines.forEach(function (line) {
+      line = line || {};
+      var rawPrice = String(line.price == null ? '' : line.price).trim();
+      if (!rawPrice) return;
+      var enteredPrice = Number(rawPrice);
+      if (!Number.isFinite(enteredPrice)) return;
+
+      // "Input total price" means the entered amount is for the whole line.
+      // Otherwise the entered amount is per unit and is multiplied by quantity.
+      var lineAmount = enteredPrice;
+      if (!sprsDisplayTotalPricePerUnit) {
+        var qtyRaw = String(line.qty == null ? '' : line.qty).trim();
+        var qty = qtyRaw === '' ? 1 : Number(qtyRaw);
+        if (!Number.isFinite(qty) || qty < 0) return;
+        lineAmount *= qty;
+      }
+
+      // "Input price without VAT" means the entered amount is VAT-exclusive.
+      // When that toggle is off, the entered amount already includes VAT.
+      beforeVat += sprsDisplayPriceWithVat ? lineAmount : lineAmount / 1.15;
+    });
+    var afterVat = beforeVat * 1.15;
+    function money(value) {
+      return value.toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+    return '<div class="sprs-status-bar" role="status" aria-live="polite">' +
+      '<span><strong>' + lines.length + '</strong> items</span>' +
+      '<span>Before VAT: <strong>' + money(beforeVat) + '</strong></span>' +
+      '<span>After VAT: <strong>' + money(afterVat) + '</strong></span>' +
+      '</div>';
+  }
+
   function sprsRenderEditor() {
     var host = $('sprsEditor');
     if (!host) return;
@@ -4253,15 +4305,31 @@
         var returnabilityDetails = returnabilityName(code);
         var lineDates = Array.isArray(line.dates) ? line.dates : [];
         var dateText = lineDates.map(function (d) { return String(d).split('-').reverse().join('-'); }).join(', ');
-        var priceText = line.price == null || line.price === '' ? '' : formatPriceValue(line.price);
-        return '<article class="store-item-card expanded sprs-item-card" data-sprs-edit-line="' + i + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
-          '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (priceText ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '</div>' +
+        var rawPrice = line.price == null ? '' : String(line.price).trim();
+        var hasPrice = rawPrice !== '';
+        var displayedPrice = rawPrice;
+        if (hasPrice) {
+          var numericPrice = Number(rawPrice);
+          if (Number.isFinite(numericPrice)) {
+            if (sprsDisplayPriceWithVat) numericPrice *= 1.15;
+            if (sprsDisplayTotalPricePerUnit) {
+              var displayQty = Number(line.qty);
+              if (Number.isFinite(displayQty) && displayQty > 0) numericPrice /= displayQty;
+            }
+            displayedPrice = Number(numericPrice.toFixed(4)).toString();
+          }
+        }
+        var priceText = displayedPrice;
+        var checkKey = String(doc.id) + ':' + i;
+        var isChecked = !!sprsCheckedItems[checkKey];
+        return '<article class="store-item-card expanded sprs-item-card' + (isChecked ? ' sprs-item-checked' : '') + '" data-sprs-edit-line="' + i + '" data-sprs-check-key="' + esc(checkKey) + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
+          '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '<input class="sprs-item-check" type="checkbox" aria-label="Mark item checked"' + (isChecked ? ' checked' : '') + '></div>' +
           '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(info ? info.sku : '', info ? info.details : '')) + '</div>' +
           '<div class="store-card-row store-card-row-3">' + esc(joinWithDash(vendorCode, vendorText)) + '</div>' +
           '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
           '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong><strong> pcs</strong>' + (dateText ? '<span> - ' + esc(dateText) + '</span>' : '') + '</div>' +
           '</article>';
-      }).join('') : '<div class="sprs-editor-empty"></div>') + '</div>';  }
+      }).join('') : '<div class="sprs-editor-empty"></div>') + '</div>' + sprsSummaryMarkup(lines);  }
   function sprsRender() {
     var tabs = document.querySelectorAll('[data-sprs-type]');
     tabs.forEach(function (b) {
@@ -4289,11 +4357,21 @@
   function sprsCollectEditor() {
     var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
     if (!doc || !$('sprsLines')) return null;
-    doc.lines = Array.prototype.slice.call($('sprsLines').querySelectorAll('.sprs-item-card')).map(function (row) {
-      return { barcode: row.getAttribute('data-barcode') || '',
-        price: row.getAttribute('data-price') || '',
-        qty: row.getAttribute('data-qty') || '',
-        dates: (row.getAttribute('data-dates') || '').split(',').filter(Boolean) };
+    var existingLines = Array.isArray(doc.lines) ? doc.lines : [];
+    doc.lines = Array.prototype.slice.call($('sprsLines').querySelectorAll('.sprs-item-card')).map(function (row, index) {
+      var existing = existingLines[index] || {};
+      var barcode = row.getAttribute('data-barcode');
+      var price = row.getAttribute('data-price');
+      var qty = row.getAttribute('data-qty');
+      var dates = row.getAttribute('data-dates');
+      return {
+        barcode: barcode == null || barcode === '' ? String(existing.barcode || '') : barcode,
+        price: price == null || price === '' ? (existing.price == null ? '' : String(existing.price)) : price,
+        qty: qty == null || qty === '' ? (existing.qty == null ? '' : String(existing.qty)) : qty,
+        dates: dates == null || dates === ''
+          ? (Array.isArray(existing.dates) ? existing.dates.slice() : [])
+          : dates.split(',').filter(Boolean)
+      };
     });
     doc.updatedAt = new Date().toLocaleString();
     return doc;
@@ -4564,6 +4642,7 @@
     }
   });
   $('sprsEditor').addEventListener('click', function (e) {
+    if (e.target.closest('.sprs-item-check')) { e.stopPropagation(); return; }
     var editCard = e.target.closest('[data-sprs-edit-line]');
     if (editCard) {
       sprsCollectEditor();
@@ -4574,6 +4653,16 @@
     }
   });
   $('sprsEditor').addEventListener('change', function (e) {
+    if (e.target.matches('.sprs-item-check')) {
+      var checkedCard = e.target.closest('[data-sprs-check-key]');
+      if (checkedCard) {
+        var checkedKey = checkedCard.getAttribute('data-sprs-check-key');
+        if (e.target.checked) sprsCheckedItems[checkedKey] = true;
+        else delete sprsCheckedItems[checkedKey];
+        checkedCard.classList.toggle('sprs-item-checked', e.target.checked);
+      }
+      return;
+    }
     if (e.target.matches('.sprs-quantity,.sprs-date')) {
       sprsCollectEditor();
       saveSprsDocs();
@@ -4595,7 +4684,7 @@
     if (!doc) return;
     saveSprsDocs();
 
-    var rows = [['SL', 'SKU', 'Barcode', 'Description', 'Qty', 'Dates']];
+    var rows = [['SL', 'SKU', 'Barcode', 'Description', 'Price', 'Qty', 'Dates']];
     (Array.isArray(doc.lines) ? doc.lines : []).forEach(function (line, index) {
       var info = productInfo(line.barcode);
       var dates = Array.isArray(line.dates) ? line.dates.map(function (date) {
@@ -4606,6 +4695,7 @@
         info ? info.sku : '',
         line.barcode || '',
         info ? info.details : '',
+        line.price == null ? '' : line.price,
         line.qty == null ? '' : line.qty,
         dates
       ]);
@@ -4630,14 +4720,166 @@
     sprsDownloadSelectedCsv();
   });
 
-  $('sprsSaveDocBtn').addEventListener('click', function () {
+  function updateSprsPriceDisplayToggles() {
+    var vatButton = $('sprsInputPriceWithoutVatBtn');
+    var totalButton = $('sprsInputTotalPriceBtn');
+    if (vatButton) {
+      vatButton.classList.toggle('is-active', sprsDisplayPriceWithVat);
+      vatButton.setAttribute('aria-checked', String(sprsDisplayPriceWithVat));
+    }
+    if (totalButton) {
+      totalButton.classList.toggle('is-active', sprsDisplayTotalPricePerUnit);
+      totalButton.setAttribute('aria-checked', String(sprsDisplayTotalPricePerUnit));
+    }
+  }
+  $('sprsInputPriceWithoutVatBtn').addEventListener('click', function () {
+    sprsDisplayPriceWithVat = !sprsDisplayPriceWithVat;
+    updateSprsPriceDisplayToggles();
+    sprsRenderEditor();
+  });
+  $('sprsInputTotalPriceBtn').addEventListener('click', function () {
+    sprsDisplayTotalPricePerUnit = !sprsDisplayTotalPricePerUnit;
+    updateSprsPriceDisplayToggles();
+    sprsRenderEditor();
+  });
+  updateSprsPriceDisplayToggles();
+
+  $('sprsToggleAllChecksBtn').addEventListener('click', function () {
+    sprsCloseMoreMenu();
+    var cards = Array.prototype.slice.call($('sprsLines').querySelectorAll('.sprs-item-card'));
+    if (!cards.length) return;
+    var shouldCheck = cards.some(function (card) {
+      var checkbox = card.querySelector('.sprs-item-check');
+      return checkbox && !checkbox.checked;
+    });
+    cards.forEach(function (card) {
+      var checkbox = card.querySelector('.sprs-item-check');
+      if (!checkbox) return;
+      checkbox.checked = shouldCheck;
+      var key = card.getAttribute('data-sprs-check-key');
+      if (shouldCheck) sprsCheckedItems[key] = true;
+      else delete sprsCheckedItems[key];
+      card.classList.toggle('sprs-item-checked', shouldCheck);
+    });
+  });
+
+  $('sprsSubmitDocBtn').addEventListener('click', function () {
     sprsCloseMoreMenu();
     if (!sprsActiveDocId) return;
-    sprsCollectEditor();
-    saveSprsDocs();
-    var savedDoc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
-    (savedDoc && savedDoc.lines || []).forEach(function (line) { sprsQueueBarcode(line.barcode); });
 
+    var doc = sprsCollectEditor() || sprsDocs.find(function (d) {
+      return d.id === sprsActiveDocId && d.type === sprsType;
+    });
+    if (!doc || !Array.isArray(doc.lines)) {
+      toast('Unable to read this SPRS document.', true);
+      return;
+    }
+
+    if (!confirm('Submit dated barcodes to My Store? Existing dates will be kept, duplicate dates skipped, missing barcodes added, and this SPRS document deleted.')) return;
+
+    var updates = [];
+    var skippedNoDate = 0;
+    var skippedInvalid = 0;
+    var addedBarcodes = 0;
+
+    doc.lines.forEach(function (line) {
+      var barcode = String(line && line.barcode || '').trim();
+      if (!barcode) return;
+
+      var rawDates = Array.isArray(line && line.dates) ? line.dates : [];
+      if (!rawDates.length) {
+        skippedNoDate++;
+        return;
+      }
+
+      var validDates = [];
+      rawDates.forEach(function (isoDate) {
+        var parts = String(isoDate || '').match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+        if (!parts) { skippedInvalid++; return; }
+        var date = parts[3] + '-' + parts[2] + '-' + parts[1];
+        if (validDates.indexOf(date) === -1) validDates.push(date);
+      });
+      if (!validDates.length) return;
+
+      var storeRow = findStoreRowByBarcode(barcode);
+      if (!storeRow) {
+        storeRow = {
+          b: barcode,
+          p: '',
+          n: '',
+          x: '',
+          sb: null,
+          _serverBarcode: null,
+          expiredQty: {},
+          editing: false
+        };
+        ensureLocalRowId(storeRow);
+        S.rows.unshift(storeRow);
+        searchRowsRef = null;
+        storeViewDirty = true;
+        storeHeightPrefixCache = null;
+        addedBarcodes++;
+        if (storeAppliedOrderIds) {
+          var newKey = storeRowKey(storeRow, 0);
+          storeAppliedOrderIds = [newKey].concat(storeAppliedOrderIds.filter(function (id) {
+            return id !== newKey;
+          }));
+        }
+      }
+
+      var existingDates = String(storeRow.x || '').split(',').map(function (value) {
+        return value.trim();
+      }).filter(Boolean);
+      var mergedDates = existingDates.slice();
+      validDates.forEach(function (date) {
+        if (mergedDates.indexOf(date) === -1) mergedDates.push(date);
+      });
+      updates.push({ row: storeRow, barcode: barcode, expiry: mergedDates.join(', ') });
+    });
+
+    updates.forEach(function (update) {
+      var row = update.row;
+      ensureLocalRowId(row);
+      if (row._serverBarcode === undefined) row._serverBarcode = row.sb || null;
+      row.x = update.expiry;
+      syncQueue = syncQueue.filter(function (item) {
+        return !(item.localId === row._localId && item.status === 'failed');
+      });
+      var hasActiveRowItem = syncQueue.some(function (item) {
+        return item.localId === row._localId && item.status !== 'failed';
+      });
+      enqueueSyncItem({
+        type: 'upsert',
+        localId: row._localId,
+        oldBarcode: row._serverBarcode || null,
+        useCurrentServerBarcode: hasActiveRowItem,
+        payload: {
+          barcode: String(row.b || '').trim(),
+          price: row.p || '',
+          notes: row.n || '',
+          expiryDates: row.x
+        }
+      });
+    });
+
+    // Persist all local store changes, then remove the submitted SPRS document.
+    persist();
+    var submittedDocId = sprsActiveDocId;
+    sprsDocs = sprsDocs.filter(function (item) { return item.id !== submittedDocId; });
+    sprsActiveDocId = null;
+    sprsRememberActiveDoc();
+    sprsRestoreActiveDoc();
+    saveSprsDocs();
+    sprsQueueDocumentIndex();
+    updates.forEach(function (update) { sprsQueueBarcode(update.barcode); });
+    render();
+    sprsRender();
+
+    var summary = 'SPRS document submitted and deleted. ' + updates.length + ' barcode(s) processed.';
+    if (addedBarcodes) summary += ' ' + addedBarcodes + ' new barcode(s) added.';
+    if (skippedNoDate) summary += ' ' + skippedNoDate + ' item(s) without dates skipped.';
+    if (skippedInvalid) summary += ' ' + skippedInvalid + ' invalid date(s) skipped.';
+    toast(summary);
   });
   $('sprsDeleteDocBtn').addEventListener('click', function () {
     sprsCloseMoreMenu();
