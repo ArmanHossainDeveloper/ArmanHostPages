@@ -80,13 +80,14 @@
                 <button type="button" class="sprs-subtab" data-sprs-type="barcodeCount">Barcode<br>Count</button>
               </div>
               <div class="sprs-doc-toolbar">
-                <button type="button" id="sprsToggleSubtabsBtn" class="secondary sprs-subtabs-toggle" aria-controls="sprsSubtabs" aria-expanded="true" title="Hide document type tabs">Hide tabs</button>
                 <select id="sprsDocumentSelect" aria-label="Select SPRS document">
                   <option value="">Select document</option>
                 </select>
                 <div class="sprs-more-wrap">
                   <button type="button" id="sprsMoreBtn" class="secondary sprs-more-trigger" aria-label="Document actions" aria-haspopup="true" aria-expanded="false" title="More actions">⋮</button>
                   <div id="sprsMoreMenu" class="sprs-more-menu hidden" role="menu">
+                    <button type="button" id="sprsToggleSubtabsBtn" role="menuitem" aria-controls="sprsSubtabs" aria-expanded="true" title="Toggle document type tabs">Toggle Subtabs</button>
+                    <div class="sprs-menu-divider"></div>
                     <button type="button" id="sprsEditDocNameBtn" role="menuitem" title="Rename selected document">Rename</button>
                     <button type="button" id="sprsSubmitDocBtn" role="menuitem" title="Submit dates to My Store and delete this document">Submit</button>
                     <button type="button" id="sprsDownloadCsvBtn" role="menuitem" title="Download selected document as CSV">Download CSV</button>

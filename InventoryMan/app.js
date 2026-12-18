@@ -4537,7 +4537,7 @@
   function sprsUpdateSubtabsVisibility() {
     if (!sprsSubtabs || !sprsToggleSubtabsBtn) return;
     sprsSubtabs.classList.toggle('is-hidden', !sprsSubtabsVisible);
-    sprsToggleSubtabsBtn.textContent = sprsSubtabsVisible ? 'Hide tabs' : 'Show tabs';
+    sprsToggleSubtabsBtn.textContent = 'Toggle Subtabs';
     sprsToggleSubtabsBtn.title = sprsSubtabsVisible ? 'Hide document type tabs' : 'Show document type tabs';
     sprsToggleSubtabsBtn.setAttribute('aria-expanded', sprsSubtabsVisible ? 'true' : 'false');
   }
