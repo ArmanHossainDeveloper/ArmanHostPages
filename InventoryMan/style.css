@@ -3009,8 +3009,12 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
   padding:8px 0 9px; border-bottom:1px solid var(--line);
 }
 #appView.sprs-mode #sprsTab .sprs-doc-toolbar select {
-  flex:1 1 auto; min-width:0; width:100%; min-height:34px;
-  padding:6px 9px; font-size:12px;
+  flex:1 1 auto; min-width:0; width:100%; 
+  height: 40px;     
+  padding: 0 9px;     
+  border: 1px solid var(--line);     
+  border-radius: 8px;    
+  background: var(--card);
 }
 #appView.sprs-mode #sprsTab .sprs-doc-toolbar button {
   flex:0 0 auto; min-width:38px; min-height:34px;
