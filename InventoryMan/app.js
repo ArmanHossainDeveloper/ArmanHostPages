@@ -4325,9 +4325,19 @@
     sprsCloseEntryModal();
     sprsRenderEditor();
     sprsRenderList();
-    // Do not automatically focus the barcode input after closing the editor.
-    // The next scan/entry should be initiated explicitly by the user.
 
+    // Keep barcode entry ready on desktop after saving an item. On touch-first
+    // devices, do not focus it because that would open the soft keyboard.
+    var desktopInput = window.matchMedia &&
+      window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (desktopInput) {
+      requestAnimationFrame(function () {
+        var barcodeInput = $('sprsBarcodeInput');
+        if (!barcodeInput) return;
+        try { barcodeInput.focus({ preventScroll: true }); }
+        catch (_) { barcodeInput.focus(); }
+      });
+    }
   }
 
 
