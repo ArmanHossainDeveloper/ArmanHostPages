@@ -4084,6 +4084,8 @@
     { id: 'barcodeCount', label: 'Barcode Count' }
   ];
   var sprsType = 'vendorInvoice';
+  // Subtab visibility is deliberately volatile: visible again after every reload.
+  var sprsSubtabsVisible = true;
   var sprsActiveDocId = null;
   var sprsActiveDocsByType = load('inv_sprs_active_docs_v1', {});
   if (!sprsActiveDocsByType || typeof sprsActiveDocsByType !== 'object' || Array.isArray(sprsActiveDocsByType)) sprsActiveDocsByType = {};
@@ -4530,6 +4532,21 @@
       sprsRender();
     });
   });
+  var sprsSubtabs = $('sprsSubtabs');
+  var sprsToggleSubtabsBtn = $('sprsToggleSubtabsBtn');
+  function sprsUpdateSubtabsVisibility() {
+    if (!sprsSubtabs || !sprsToggleSubtabsBtn) return;
+    sprsSubtabs.classList.toggle('is-hidden', !sprsSubtabsVisible);
+    sprsToggleSubtabsBtn.textContent = sprsSubtabsVisible ? 'Hide tabs' : 'Show tabs';
+    sprsToggleSubtabsBtn.title = sprsSubtabsVisible ? 'Hide document type tabs' : 'Show document type tabs';
+    sprsToggleSubtabsBtn.setAttribute('aria-expanded', sprsSubtabsVisible ? 'true' : 'false');
+  }
+  sprsToggleSubtabsBtn.addEventListener('click', function () {
+    sprsSubtabsVisible = !sprsSubtabsVisible;
+    sprsUpdateSubtabsVisibility();
+  });
+  sprsUpdateSubtabsVisibility();
+
   var sprsMoreBtn = $('sprsMoreBtn');
   var sprsMoreMenu = $('sprsMoreMenu');
   function sprsCloseMoreMenu() {

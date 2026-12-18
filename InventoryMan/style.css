@@ -3224,3 +3224,10 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
   margin-top: 0;
   border-top: 1px solid var(--line);
 }
+
+/* SPRS document-type tabs can be hidden to maximize the working area. */
+#appView.sprs-mode #sprsTab .sprs-subtabs.is-hidden { display:none !important; }
+#appView.sprs-mode #sprsTab .sprs-doc-toolbar .sprs-subtabs-toggle {
+  flex:0 0 auto; min-width:72px; min-height:34px; padding:6px 9px;
+  white-space:nowrap; font-size:12px;
+}

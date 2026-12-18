@@ -69,7 +69,7 @@
           <!-- SPRS: isolated local-only document workspace -->
           <section id="sprsTab" class="tab-content">
             <section class="card sprs-card">
-              <div class="sprs-subtabs" role="tablist" aria-label="SPRS document types">
+              <div class="sprs-subtabs" id="sprsSubtabs" role="tablist" aria-label="SPRS document types">
                 <button type="button" class="sprs-subtab active" data-sprs-type="vendorInvoice">Vendor<br>Invoice</button>
                 <button type="button" class="sprs-subtab" data-sprs-type="vendorReturn">Vendor<br>Return</button>
                 <button type="button" class="sprs-subtab" data-sprs-type="warehouseTransfer">Warehouse<br>Transfer</button>
@@ -80,6 +80,7 @@
                 <button type="button" class="sprs-subtab" data-sprs-type="barcodeCount">Barcode<br>Count</button>
               </div>
               <div class="sprs-doc-toolbar">
+                <button type="button" id="sprsToggleSubtabsBtn" class="secondary sprs-subtabs-toggle" aria-controls="sprsSubtabs" aria-expanded="true" title="Hide document type tabs">Hide tabs</button>
                 <select id="sprsDocumentSelect" aria-label="Select SPRS document">
                   <option value="">Select document</option>
                 </select>
