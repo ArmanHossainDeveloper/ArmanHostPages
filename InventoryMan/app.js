@@ -469,7 +469,7 @@
   // Manual Retry and automatic online recovery use the same batch pipeline.
   function retryQueueItem() {
     if (!navigator.onLine) {
-      toast('You are offline. Changes will sync automatically when connection returns.', true);
+
       return;
     }
     processBatchSyncQueue();
@@ -690,6 +690,8 @@
     month: '',
     year: ''
   };
+  // The shared three-step picker can commit either a Store expiry date or an SPRS item date.
+  var customPickerTarget = 'store';
 
   function ensureCustomDatePickerUi() {
     var nativePicker = $('modalExpiryPicker');
@@ -818,7 +820,31 @@
     gridEl.innerHTML = yearBtns.join('');
   }
 
-  function openCustomDatePicker() {
+  var sprsEntrySelectedDates = [];
+  function renderSprsEntryDateChip() {
+    var list = $('sprsEntryDates');
+    if (!list) return;
+    var dates = Array.isArray(sprsEntrySelectedDates) ? sprsEntrySelectedDates : [];
+    if (!dates.length) {
+      list.innerHTML = '<span class="expiry-date-empty">No dates added</span>';
+      return;
+    }
+    list.innerHTML = dates.map(function (iso, index) {
+      var label = String(iso).split('-').reverse().join('-');
+      return '<div class="expiry-date-chip"><span>' + esc(label) + '</span>' +
+        '<button type="button" class="expiry-date-delete" data-sprs-date-index="' + index +
+        '" aria-label="Remove ' + esc(label) + '">×</button></div>';
+    }).join('');
+    list.querySelectorAll('[data-sprs-date-index]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        sprsEntrySelectedDates.splice(Number(this.getAttribute('data-sprs-date-index')), 1);
+        renderSprsEntryDateChip();
+      });
+    });
+  }
+
+  function openCustomDatePicker(target) {
+    customPickerTarget = target === 'sprs' ? 'sprs' : 'store';
     ensureCustomDatePickerUi();
     customPickerState.step = 'day';
     customPickerState.day = '';
@@ -866,6 +892,19 @@
     customPickerState.step = 'day';
 
     closeCustomDatePicker();
+    if (customPickerTarget === 'sprs') {
+      var parts = finalLabel.split('-');
+      var isoDate = parts[2] + '-' + parts[1] + '-' + parts[0];
+      var dateInput = $('sprsEntryDate');
+      var dateLabel = $('sprsEntryDateLabel');
+      if (dateInput) dateInput.value = isoDate;
+      if (dateLabel) dateLabel.textContent = 'Add date';
+      if (sprsEntrySelectedDates.indexOf(isoDate) === -1) sprsEntrySelectedDates.push(isoDate);
+      renderSprsEntryDateChip();
+      customPickerTarget = 'store';
+      return;
+    }
+    customPickerTarget = 'store';
     addOrUpdateModalExpiryDate({ label: finalLabel });
   }
 
@@ -1277,7 +1316,7 @@
     persist();
     closeItemModal();
     render();
-    toast('Entry removed from My Store');
+
 
     if (!serverBarcode) {
       updateBackgroundActivity();
@@ -2677,7 +2716,6 @@
 
     render();
 
-    toast('Database updated (' + masterProducts().length + ' items)');
   };
 
   /* --------------------------------
@@ -2702,7 +2740,7 @@
 
     persist();
     render();
-    toast('My Store refreshed (' + S.rows.length + ' items)');
+
   };
 
   /* --------------------------------
@@ -2900,7 +2938,8 @@
     expiryTab: '◷',
     inventoryTab: '▤',
     stockTab: '▦',
-    receiveTab: '↓'
+    receiveTab: '↓',
+    sprsTab: '▣'
   };
   var pinnedTabs = [];
   try {
@@ -3338,7 +3377,7 @@
         document.body.removeChild(textarea);
         if (!copied) throw new Error('Clipboard copy was not successful.');
       }
-      toast('Filtered JSON copied to clipboard.');
+
     } catch (error) {
       toast('Could not copy JSON. Please allow clipboard access.', true);
     }
@@ -3360,6 +3399,7 @@
       appView.classList.toggle('my-store-mode', tabId === 'inventoryTab');
       appView.classList.toggle('search-results-mode', tabId === 'searchTab');
       appView.classList.toggle('expiry-submission-mode', tabId === 'expirySubmissionTab');
+      appView.classList.toggle('sprs-mode', tabId === 'sprsTab');
     }
     document.querySelectorAll('.tab').forEach(function (tab) {
       tab.classList.toggle(
@@ -3472,7 +3512,7 @@
       link.click();
       link.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-      toast('Backup downloaded successfully.');
+
     } catch (err) {
       toast('Could not create the backup file.', true);
     }
@@ -3658,9 +3698,7 @@
       renderExpiry();
       renderExpirySubmission();
       updateBackgroundActivity();
-      toast(mode === 'replace'
-        ? 'Replace queued server deletes and backup rows for batch synchronization.'
-        : 'Backup merged by barcode and queued for batch synchronization.');
+
       if (navigator.onLine && syncQueue.length) drainSyncQueue();
     } catch (err) {
       console.error('Backup restore failed:', err);
@@ -3869,6 +3907,7 @@
 
     $('syncBtn').click();
     if (!syncQueue.length) pullUser();
+    sprsPullFromServer();
   }
 
   async function pullUser() {
@@ -3930,6 +3969,535 @@
     updateBackgroundActivity();
   });
 
+
+  /* --------------------------------
+     SPRS — isolated local-only documents.
+     Intentionally does not call API, sync queue, or mutate S.rows.
+  -------------------------------- */
+  var sprsTypes = [
+    { id: 'vendorInvoice', label: 'Vendor Invoice' },
+    { id: 'vendorReturn', label: 'Vendor Return' },
+    { id: 'warehouseTransfer', label: 'Warehouse Transfer' },
+    { id: 'warehouseReceive', label: 'Warehouse Receive' },
+    { id: 'storeTransfer', label: 'Store Transfer' },
+    { id: 'storeReceive', label: 'Store Receive' },
+    { id: 'wastage', label: 'Wastage' },
+    { id: 'barcodeCount', label: 'Barcode Count' }
+  ];
+  var sprsType = 'vendorInvoice';
+  var sprsActiveDocId = null;
+  var sprsActiveDocsByType = load('inv_sprs_active_docs_v1', {});
+  if (!sprsActiveDocsByType || typeof sprsActiveDocsByType !== 'object' || Array.isArray(sprsActiveDocsByType)) sprsActiveDocsByType = {};
+  var sprsDocs = load('inv_sprs_documents_v1', []);
+  if (!Array.isArray(sprsDocs)) sprsDocs = [];
+  // Normalize legacy SPRS items into the intentionally minimal local schema:
+  // barcode, price, qty, and dates only. Never import My Store pricing.
+  sprsDocs.forEach(function (doc) {
+    if (!doc) return;
+    if (!Number.isInteger(Number(doc.id))) doc.id = null;
+    else doc.id = Number(doc.id);
+    if (!Array.isArray(doc.lines)) doc.lines = [];
+    doc.lines = doc.lines.map(function (line) {
+      line = line || {};
+      var dates = Array.isArray(line.dates) ? line.dates.slice() : (line.date ? [line.date] : []);
+      return {
+        barcode: String(line.barcode || ''),
+        price: line.price == null ? '' : String(line.price),
+        qty: line.qty != null ? String(line.qty) : (line.quantity == null ? '' : String(line.quantity)),
+        dates: dates.filter(function (d, i, a) { return /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && a.indexOf(d) === i; })
+      };
+    });
+  });
+  var usedSprsIds = {};
+  sprsDocs.forEach(function (doc) { if (Number.isInteger(doc.id)) usedSprsIds[doc.id] = true; });
+  sprsDocs.forEach(function (doc) {
+    if (Number.isInteger(doc.id)) return;
+    var candidate = 1;
+    while (usedSprsIds[candidate]) candidate++;
+    doc.id = candidate; usedSprsIds[candidate] = true;
+  });
+  save('inv_sprs_documents_v1', sprsDocs);
+
+  function sprsRememberActiveDoc() {
+    if (sprsActiveDocId) sprsActiveDocsByType[sprsType] = sprsActiveDocId;
+    else delete sprsActiveDocsByType[sprsType];
+    save('inv_sprs_active_docs_v1', sprsActiveDocsByType);
+  }
+  function sprsRestoreActiveDoc() {
+    var docs = sprsDocsForType();
+    var remembered = sprsActiveDocsByType[sprsType];
+    sprsActiveDocId = docs.some(function (d) { return d.id === remembered; })
+      ? remembered
+      : (docs.length ? docs[0].id : null);
+    if (sprsActiveDocId) sprsActiveDocsByType[sprsType] = sprsActiveDocId;
+    else delete sprsActiveDocsByType[sprsType];
+    save('inv_sprs_active_docs_v1', sprsActiveDocsByType);
+  }
+
+  function sprsTypeLabel(id) {
+    var found = sprsTypes.find(function (t) { return t.id === id; });
+    return found ? found.label : 'SPRS Document';
+  }
+  function saveSprsDocs() {
+    save('inv_sprs_documents_v1', sprsDocs);
+  }
+  function sprsDocumentIndex() {
+    return sprsTypes.map(function (type) {
+      return sprsDocs.filter(function (d) { return d.type === type.id; })
+        .map(function (d) { return [Number(d.id), String(d.name || '')]; });
+    });
+  }
+  function sprsQueueOperation(type, payload, suffix) {
+    if (!S.token || !S.user) return;
+    enqueueSyncItem({
+      type: type,
+      localId: 'sprs_' + suffix,
+      oldBarcode: '',
+      payload: payload
+    });
+  }
+  function sprsQueueDocumentIndex() {
+    sprsQueueOperation('sprsMeta', { documents: sprsDocumentIndex() }, 'documents');
+  }
+  function sprsQueueBarcode(barcode) {
+    barcode = String(barcode || '').trim();
+    if (!barcode) return;
+    var entries = [];
+    sprsDocs.forEach(function (doc) {
+      (doc.lines || []).forEach(function (line) {
+        if (String(line.barcode || '').trim() === barcode) {
+          entries.push([Number(doc.id), Number(line.qty || 0), Array.isArray(line.dates) ? line.dates.slice() : []]);
+        }
+      });
+    });
+    sprsQueueOperation('sprsBarcode', { barcode: barcode, entries: entries }, 'barcode_' + barcode);
+  }
+  async function sprsPullFromServer() {
+    if (!S.token || !S.user) return;
+    var response = await call('api_getSprs', S.token);
+    if (!response || !response.ok) return;
+    var index = Array.isArray(response.documents) && response.documents.length === 8
+      ? response.documents : [[], [], [], [], [], [], [], []];
+    var restored = [];
+    index.forEach(function (group, typeIndex) {
+      (Array.isArray(group) ? group : []).forEach(function (pair) {
+        if (!Array.isArray(pair) || !Number.isInteger(Number(pair[0]))) return;
+        restored.push({
+          id: Number(pair[0]), type: sprsTypes[typeIndex].id, name: String(pair[1] || ''),
+          lines: [], createdAt: '', updatedAt: ''
+        });
+      });
+    });
+    var byId = {};
+    restored.forEach(function (doc) { byId[String(doc.id)] = doc; });
+    var barcodeMap = response.barcodes && typeof response.barcodes === 'object' ? response.barcodes : {};
+    Object.keys(barcodeMap).forEach(function (barcode) {
+      (Array.isArray(barcodeMap[barcode]) ? barcodeMap[barcode] : []).forEach(function (entry) {
+        var doc = entry && byId[String(entry[0])];
+        if (!doc) return;
+        doc.lines.push({
+          barcode: barcode, price: '',
+          qty: entry[1] == null ? '' : String(entry[1]),
+          dates: Array.isArray(entry[2]) ? entry[2].map(String) : []
+        });
+      });
+    });
+    // Do not overwrite local changes that are still waiting for confirmation.
+    if (syncQueue.some(function (q) { return q.type === 'sprsMeta' || q.type === 'sprsBarcode'; })) return;
+    // One-time migration for documents created by the former local-only SPRS.
+    if (!restored.length && sprsDocs.length) {
+      sprsQueueDocumentIndex();
+      var legacyBarcodes = {};
+      sprsDocs.forEach(function (doc) { (doc.lines || []).forEach(function (line) { legacyBarcodes[line.barcode] = true; }); });
+      Object.keys(legacyBarcodes).forEach(sprsQueueBarcode);
+      return;
+    }
+    sprsDocs = restored;
+    saveSprsDocs();
+    sprsRestoreActiveDoc();
+    sprsRender();
+  }
+  function sprsDocsForType() {
+    return sprsDocs.filter(function (d) { return d.type === sprsType; });
+  }
+  function sprsRenderList() {
+    var select = $('sprsDocumentSelect');
+    if (!select) return;
+    var docs = sprsDocsForType();
+    // New documents are inserted at the beginning of sprsDocs, so preserve that
+    // creation order in the selector (newest first).
+    select.innerHTML = '<option value="">Select document</option>' + docs.map(function (d) {
+      return '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>';
+    }).join('');
+    select.value = docs.some(function (d) { return d.id === sprsActiveDocId; }) ? sprsActiveDocId : '';
+    ['sprsEditDocNameBtn','sprsSaveDocBtn','sprsDeleteDocBtn'].forEach(function (id) { var b = $(id); if (b) b.disabled = !sprsActiveDocId; });
+  }
+  function sprsRenderEditor() {
+    var host = $('sprsEditor');
+    if (!host) return;
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc) {
+      host.innerHTML = '<div class="sprs-editor-empty">Select a document or create a new one.</div>';
+      return;
+    }
+    var lines = Array.isArray(doc.lines) ? doc.lines : [];
+    host.innerHTML = '<div class="sprs-entry-barcode-row">' +
+      '<input id="sprsBarcodeInput" class="sprs-barcode-entry" type="text" inputmode="numeric" autocomplete="off" placeholder="Type barcode" aria-label="Barcode">' +
+      '<button type="button" id="sprsScanBarcodeBtn" class="primary store-scan-btn sprs-scan-btn">Scan Barcode</button>' +
+      '<span class="sprs-entry-hint">Scan or enter a barcode</span></div>' +
+      '<div id="sprsLines" class="sprs-lines-list">' + (lines.length ? lines.map(function (line, i) {
+        var code = String(line.barcode || '');
+        var info = productInfo(code);
+        var v = vendorInfo(code) || [];
+        var vendorCode = v[0] == null ? '' : String(v[0]);
+        var vendorText = v[1] == null ? '' : String(v[1]);
+        var categoryDetails = categoryName(code);
+        var returnabilityDetails = returnabilityName(code);
+        var lineDates = Array.isArray(line.dates) ? line.dates : [];
+        var dateText = lineDates.map(function (d) { return String(d).split('-').reverse().join('-'); }).join(', ');
+        var priceText = line.price == null || line.price === '' ? '' : formatPriceValue(line.price);
+        return '<article class="store-item-card expanded sprs-item-card" data-sprs-edit-line="' + i + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
+          '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (priceText ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '</div>' +
+          '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(info ? info.sku : '', info ? info.details : '')) + '</div>' +
+          '<div class="store-card-row store-card-row-3">' + esc(joinWithDash(vendorCode, vendorText)) + '</div>' +
+          '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
+          '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong>' + (dateText ? '<span> pcs - ' + esc(dateText) + '</span>' : '') + '</div>' +
+          '</article>';
+      }).join('') : '<div class="sprs-editor-empty">No items yet. Scan or enter a barcode above.</div>') + '</div>';  }
+  function sprsRender() {
+    var tabs = document.querySelectorAll('[data-sprs-type]');
+    tabs.forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-sprs-type') === sprsType);
+    });
+    sprsRenderList();
+    sprsRenderEditor();
+  }
+  function sprsCreateDocument() {
+    var name = sprsTypeLabel(sprsType) + ' ' + new Date().toLocaleDateString();
+    var used = {};
+    sprsDocs.forEach(function (d) { used[Number(d.id)] = true; });
+    var nextId = 1;
+    while (used[nextId]) nextId++;
+    var doc = { id: nextId, type: sprsType,
+      name: name, lines: [],
+      createdAt: new Date().toLocaleString(), updatedAt: new Date().toLocaleString() };
+    sprsDocs.unshift(doc);
+    sprsActiveDocId = doc.id;
+    sprsRememberActiveDoc();
+    saveSprsDocs();
+    sprsQueueDocumentIndex();
+    sprsRender();
+  }
+  function sprsCollectEditor() {
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc || !$('sprsLines')) return null;
+    doc.lines = Array.prototype.slice.call($('sprsLines').querySelectorAll('.sprs-item-card')).map(function (row) {
+      return { barcode: row.getAttribute('data-barcode') || '',
+        price: row.getAttribute('data-price') || '',
+        qty: row.getAttribute('data-qty') || '',
+        dates: (row.getAttribute('data-dates') || '').split(',').filter(Boolean) };
+    });
+    doc.updatedAt = new Date().toLocaleString();
+    return doc;
+  }
+
+  var sprsPendingBarcode = '';
+  var sprsEditingLineIndex = null;
+  function sprsOpenEntryModal(barcode, editIndex) {
+    sprsPendingBarcode = String(barcode || '').trim();
+    if (!sprsPendingBarcode) return;
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    // Match My Store: opening a barcode already in this document edits that item.
+    if (Number.isInteger(editIndex)) {
+      sprsEditingLineIndex = editIndex;
+    } else {
+      var targetBarcode = sprsPendingBarcode.toLowerCase();
+      var matchingIndex = doc && Array.isArray(doc.lines)
+        ? doc.lines.findIndex(function (line) { return String(line.barcode || '').trim().toLowerCase() === targetBarcode; })
+        : -1;
+      if (matchingIndex >= 0) {
+        // Match My Store: a scan/type lookup promotes an existing SPRS item
+        // to the first position before opening its editor.
+        var matchedLine = doc.lines.splice(matchingIndex, 1)[0];
+        doc.lines.unshift(matchedLine);
+        doc.updatedAt = new Date().toLocaleString();
+        saveSprsDocs();
+        sprsRenderEditor();
+        sprsEditingLineIndex = 0;
+      } else {
+        sprsEditingLineIndex = null;
+      }
+    }
+    var existingLine = sprsEditingLineIndex !== null && doc && doc.lines ? doc.lines[sprsEditingLineIndex] : null;
+    var sprsInfo = productInfo(sprsPendingBarcode);
+    $('sprsEntryModalTitle').textContent = sprsInfo && sprsInfo.details ? String(sprsInfo.details) : 'Item not in DB';
+    $('sprsEntrySaveBtn').textContent = existingLine ? 'Save changes' : 'Add item';
+    $('sprsEntryRemoveBtn').classList.toggle('hidden', !existingLine);
+    $('sprsEntryBarcode').textContent = '';
+    renderModalBarcode(sprsPendingBarcode);
+    var sprsSvg = $('sprsEntryBarcodeSvg');
+    var sprsText = $('sprsEntryBarcodeText');
+    if (sprsSvg && $('modalBarcodeSvg')) sprsSvg.innerHTML = $('modalBarcodeSvg').innerHTML;
+    if (sprsSvg && $('modalBarcodeSvg')) {
+      sprsSvg.setAttribute('viewBox', $('modalBarcodeSvg').getAttribute('viewBox') || '0 0 100 46');
+      sprsSvg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+      sprsSvg.setAttribute('aria-label', 'Barcode ' + sprsPendingBarcode);
+    }
+    if (sprsText) sprsText.textContent = sprsPendingBarcode;
+    $('sprsEntryPrice').disabled = false;
+    $('sprsEntryPrice').value = existingLine && existingLine.price != null ? existingLine.price : '';
+    $('sprsEntryQty').value = existingLine ? (existingLine.qty != null ? existingLine.qty : existingLine.quantity || '') : '';
+    var savedDates = existingLine && Array.isArray(existingLine.dates)
+      ? existingLine.dates.slice()
+      : (existingLine && existingLine.date ? [existingLine.date] : []);
+    sprsEntrySelectedDates = savedDates.filter(function (d, i, a) {
+      return /^\d{4}-\d{2}-\d{2}$/.test(String(d)) && a.indexOf(d) === i;
+    });
+    $('sprsEntryDate').value = '';
+    $('sprsEntryDateLabel').textContent = 'Add date';
+    renderSprsEntryDateChip();
+    var modal = $('sprsEntryModal');
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+    // Lock the page behind the dialog while it is open. This prevents the
+    // mobile browser from scrolling the SPRS workspace when the keyboard opens.
+    document.documentElement.classList.add('modal-open');
+    document.body.classList.add('modal-open');
+    // Focus synchronously while the scan/Enter/click event is still active.
+    // Deferring focus with setTimeout can cause mobile browsers to focus the
+    // field without presenting the soft keyboard (especially after a scan).
+    var qtyInput = $('sprsEntryQty');
+    if (qtyInput) {
+      try { qtyInput.focus({ preventScroll: true }); }
+      catch (_) { qtyInput.focus(); }
+      if (typeof qtyInput.select === 'function') qtyInput.select();
+    }
+  }
+  function sprsCloseEntryModal() {
+    var modal = $('sprsEntryModal');
+    var focused = document.activeElement;
+    if (focused && modal.contains(focused) && typeof focused.blur === 'function') focused.blur();
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+    document.documentElement.classList.remove('modal-open');
+    document.body.classList.remove('modal-open');
+    sprsPendingBarcode = '';
+    sprsEditingLineIndex = null;
+    // Do not refocus the barcode field here: doing so immediately reopens the
+    // soft keyboard after Save, Cancel, backdrop, or Escape.
+    var input = $('sprsBarcodeInput');
+    if (input) input.value = '';
+  }
+  function sprsSaveEntryModal() {
+    var qtyRaw = String($('sprsEntryQty').value || '').trim();
+    var dates = sprsEntrySelectedDates.slice();
+    var priceRaw = String($('sprsEntryPrice').value || '').trim();
+    var qty = qtyRaw === '' ? '' : Number(qtyRaw);
+    if (qtyRaw !== '' && (!Number.isFinite(qty) || qty <= 0)) {
+      toast('Enter a quantity greater than zero, or leave it empty.', true);
+      $('sprsEntryQty').focus();
+      return;
+    }
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc) { toast('Select or create a document first.', true); return; }
+    if (!Array.isArray(doc.lines)) doc.lines = [];
+    var wasEditing = sprsEditingLineIndex !== null;
+    var savedLine = { barcode: sprsPendingBarcode, price: priceRaw, qty: qty === '' ? '' : String(qty), dates: dates };
+    // Guard against duplicate barcodes even if the list changed while the modal was open.
+    var duplicateIndex = doc.lines.findIndex(function (line, index) {
+      return index !== sprsEditingLineIndex && String(line && line.barcode || '').trim().toLowerCase() === sprsPendingBarcode.toLowerCase();
+    });
+    if (duplicateIndex >= 0) {
+      doc.lines.splice(duplicateIndex, 1);
+      if (sprsEditingLineIndex !== null && duplicateIndex < sprsEditingLineIndex) sprsEditingLineIndex--;
+    }
+    if (sprsEditingLineIndex !== null && doc.lines[sprsEditingLineIndex]) {
+      // Saving an edited item promotes it to the top, matching My Store.
+      doc.lines.splice(sprsEditingLineIndex, 1);
+      doc.lines.unshift(savedLine);
+    } else {
+      // New items are always inserted at the top.
+      doc.lines.unshift(savedLine);
+    }
+    doc.updatedAt = new Date().toLocaleString();
+    saveSprsDocs();
+    sprsQueueBarcode(sprsPendingBarcode);
+    sprsCloseEntryModal();
+    sprsRenderEditor();
+    sprsRenderList();
+    // Do not automatically focus the barcode input after closing the editor.
+    // The next scan/entry should be initiated explicitly by the user.
+
+  }
+
+
+  document.querySelectorAll('[data-sprs-type]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var active = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+      if (active) {
+        sprsCollectEditor();
+        saveSprsDocs();
+      }
+      sprsRememberActiveDoc();
+      sprsType = this.getAttribute('data-sprs-type');
+      sprsRestoreActiveDoc();
+      sprsRender();
+    });
+  });
+  var sprsMoreBtn = $('sprsMoreBtn');
+  var sprsMoreMenu = $('sprsMoreMenu');
+  function sprsCloseMoreMenu() {
+    if (!sprsMoreMenu || !sprsMoreBtn) return;
+    sprsMoreMenu.classList.add('hidden');
+    sprsMoreBtn.setAttribute('aria-expanded', 'false');
+  }
+  sprsMoreBtn.addEventListener('click', function (e) {
+    e.stopPropagation();
+    var opening = sprsMoreMenu.classList.contains('hidden');
+    sprsMoreMenu.classList.toggle('hidden', !opening);
+    sprsMoreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+  });
+  sprsMoreMenu.addEventListener('click', function (e) { e.stopPropagation(); });
+  document.addEventListener('click', sprsCloseMoreMenu);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') sprsCloseMoreMenu(); });
+  $('sprsCreateDocBtn').addEventListener('click', function () { sprsCloseMoreMenu(); sprsCreateDocument(); });
+  $('sprsDocumentSelect').addEventListener('change', function () {
+    if (sprsActiveDocId) { sprsCollectEditor(); saveSprsDocs(); }
+    sprsActiveDocId = this.value || null;
+    sprsRememberActiveDoc();
+    sprsRender();
+  });
+  $('sprsEditDocNameBtn').addEventListener('click', function () {
+    sprsCloseMoreMenu();
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc) return;
+    sprsCollectEditor();
+    var updatedName = prompt('Edit document name:', doc.name);
+    if (updatedName === null) return;
+    updatedName = updatedName.trim();
+    if (!updatedName) { toast('Document name cannot be empty.', true); return; }
+    doc.name = updatedName.slice(0, 80);
+    doc.updatedAt = new Date().toLocaleString();
+    saveSprsDocs();
+    sprsQueueDocumentIndex();
+    sprsRender();
+  });
+  $('sprsEditor').addEventListener('keydown', function (e) {
+    if (e.target.id === 'sprsBarcodeInput' && e.key === 'Enter') {
+      e.preventDefault();
+      var barcode = e.target.value.trim();
+      if (!barcode) return;
+      sprsCollectEditor();
+      sprsOpenEntryModal(barcode);
+    } else if ((e.target.id === 'sprsEntryQty' || e.target.id === 'sprsEntryPrice') && e.key === 'Enter') {
+      e.preventDefault();
+      sprsSaveEntryModal();
+    }
+  });
+  $('sprsEditor').addEventListener('click', function (e) {
+    if (!e.target.closest('#sprsScanBarcodeBtn')) return;
+    activeBarcodeScanHandler = function (code) {
+      sprsCollectEditor();
+      sprsOpenEntryModal(code);
+      activeBarcodeScanHandler = handleStoreBarcodeLookup;
+    };
+    startBarcodeScanner();
+  });
+  $('sprsEntryQty').addEventListener('focus', function () {
+    var input = this;
+    // Defer selection until the mobile browser has completed focus handling.
+    setTimeout(function () {
+      if (document.activeElement === input && typeof input.select === 'function') input.select();
+    }, 0);
+  });
+  $('sprsEntrySaveBtn').addEventListener('click', sprsSaveEntryModal);
+  $('sprsEntryRemoveBtn').addEventListener('click', function () {
+    if (sprsEditingLineIndex === null) return;
+    if (!confirm('Remove this item from the SPRS document?')) return;
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc || !Array.isArray(doc.lines) || !doc.lines[sprsEditingLineIndex]) return;
+    var removedBarcode = doc.lines[sprsEditingLineIndex].barcode;
+    doc.lines.splice(sprsEditingLineIndex, 1);
+    doc.updatedAt = new Date().toLocaleString();
+    saveSprsDocs();
+    sprsQueueBarcode(removedBarcode);
+    sprsCloseEntryModal();
+    sprsRenderEditor();
+
+  });
+  $('sprsEntryModal').addEventListener('click', function (e) {
+    if (e.target.hasAttribute('data-sprs-modal-close')) sprsCloseEntryModal();
+  });
+  $('sprsEntryDateBtn').addEventListener('click', function () {
+    openCustomDatePicker('sprs');
+  });
+  // Tapping a non-field control or the backdrop must release the current
+  // field focus so Android/iOS dismisses the soft keyboard immediately.
+  document.addEventListener('pointerdown', function (e) {
+    var modal = $('sprsEntryModal');
+    if (!modal || modal.classList.contains('hidden')) return;
+    var focused = document.activeElement;
+    if (!focused || !modal.contains(focused)) return;
+    var target = e.target;
+    if (target && target.closest && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    if (typeof focused.blur === 'function') focused.blur();
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if ($('sprsEntryModal').classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      sprsCloseEntryModal();
+    } else if (e.key === 'Enter' && (e.target.id === 'sprsEntryQty' || e.target.id === 'sprsEntryPrice')) {
+      e.preventDefault();
+      sprsSaveEntryModal();
+    } else if (e.key === 'Enter' && e.target.id === 'sprsEntryDate') {
+      e.preventDefault();
+      sprsSaveEntryModal();
+    }
+  });
+  $('sprsEditor').addEventListener('click', function (e) {
+    var editCard = e.target.closest('[data-sprs-edit-line]');
+    if (editCard) {
+      sprsCollectEditor();
+      var currentDoc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+      var lineIndex = Number(editCard.getAttribute('data-sprs-edit-line'));
+      var line = currentDoc && currentDoc.lines ? currentDoc.lines[lineIndex] : null;
+      if (line) sprsOpenEntryModal(line.barcode, lineIndex);
+    }
+  });
+  $('sprsEditor').addEventListener('change', function (e) {
+    if (e.target.matches('.sprs-quantity,.sprs-date')) {
+      sprsCollectEditor();
+      saveSprsDocs();
+      var changedDoc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+      (changedDoc && changedDoc.lines || []).forEach(function (line) { sprsQueueBarcode(line.barcode); });
+    }
+  });
+  $('sprsSaveDocBtn').addEventListener('click', function () {
+    sprsCloseMoreMenu();
+    if (!sprsActiveDocId) return;
+    sprsCollectEditor();
+    saveSprsDocs();
+    var savedDoc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    (savedDoc && savedDoc.lines || []).forEach(function (line) { sprsQueueBarcode(line.barcode); });
+
+  });
+  $('sprsDeleteDocBtn').addEventListener('click', function () {
+    sprsCloseMoreMenu();
+    if (!sprsActiveDocId) return;
+    if (!confirm('Delete this SPRS document? This cannot be undone.')) return;
+    var deletedDoc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId; });
+    var affectedBarcodes = deletedDoc && Array.isArray(deletedDoc.lines)
+      ? deletedDoc.lines.map(function (line) { return line.barcode; }) : [];
+    sprsDocs = sprsDocs.filter(function (d) { return d.id !== sprsActiveDocId; });
+    sprsActiveDocId = null;
+    sprsRememberActiveDoc();
+    sprsRestoreActiveDoc();
+    saveSprsDocs();
+    sprsQueueDocumentIndex();
+    affectedBarcodes.forEach(sprsQueueBarcode);
+    sprsRender();
+  });
   /* --------------------------------
      BOOT
      Load cached data first.
@@ -3948,6 +4516,13 @@
   loadSyncQueue();
 
   S.master = loadMasterRaw() || emptyMaster();
+
+  // Render SPRS only after the cached master database is loaded. SPRS cards
+  // resolve product, vendor, category, and returnability details from S.master;
+  // rendering earlier leaves those fields blank until the next user interaction.
+  sprsRestoreActiveDoc();
+  sprsRender();
+  sprsPullFromServer();
 
   S.rows = load(K.rows, []).map(function (r) {
     ensureLocalRowId(r);
@@ -3978,7 +4553,8 @@
     'expiryTab',
     'inventoryTab',
     'stockTab',
-    'receiveTab'
+    'receiveTab',
+    'sprsTab'
   ];
 
   if (validTabs.indexOf(savedTab) === -1) {

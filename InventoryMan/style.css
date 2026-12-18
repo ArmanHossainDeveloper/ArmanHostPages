@@ -2701,3 +2701,463 @@ body:has(#appView.search-results-mode) { height: 100dvh; }
     margin: auto;
   }
 }
+
+
+/* SPRS local document workspace */
+.sprs-card { overflow: hidden; }
+.sprs-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; margin-bottom:18px; }
+.sprs-heading h2 { margin:0 0 5px; }
+.sprs-heading p { margin:0; color:var(--muted,#687386); font-size:13px; }
+.sprs-local-badge { flex:none; border:1px solid #d6e2d8; background:#f0f7f1; color:#287344; border-radius:20px; padding:5px 10px; font-size:10px; font-weight:800; letter-spacing:.07em; }
+.sprs-subtabs { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; padding:2px 0 14px; border-bottom:1px solid var(--border,#e5e7eb); }
+.sprs-subtab { min-width:0; border:1px solid var(--border,#dfe3e8); background:var(--surface,#fff); color:inherit; border-radius:9px; padding:9px 12px; font-size:12px; font-weight:650; cursor:pointer; }
+.sprs-subtab.active { background:var(--primary,#2457d6); color:#fff; border-color:var(--primary,#2457d6); }
+.sprs-workspace { display:grid; grid-template-columns:minmax(210px,270px) minmax(0,1fr); gap:16px; padding-top:16px; min-height:390px; }
+.sprs-doc-sidebar { border:1px solid var(--border,#e5e7eb); border-radius:12px; padding:12px; min-width:0; }
+.sprs-doc-create { display:flex; gap:7px; }
+.sprs-doc-create input { min-width:0; width:100%; }
+.sprs-document-list { display:grid; gap:7px; margin-top:12px; }
+.sprs-document-item { display:flex; flex-direction:column; align-items:flex-start; gap:4px; width:100%; text-align:left; border:1px solid var(--border,#e5e7eb); background:transparent; border-radius:9px; padding:10px; cursor:pointer; color:inherit; }
+.sprs-document-item.active { border-color:var(--primary,#2457d6); background:rgba(36,87,214,.07); }
+.sprs-document-item span { font-weight:700; overflow-wrap:anywhere; }
+.sprs-document-item small,.sprs-empty { display:none; }
+.sprs-empty { padding:18px 5px; text-align:center; }
+.sprs-editor { min-width:0; border:1px solid var(--border,#e5e7eb); border-radius:12px; padding:15px; }
+.sprs-editor-empty { min-height:300px; display:grid; place-items:center; color:var(--muted,#687386); text-align:center; }
+.sprs-editor-head { display:flex; align-items:flex-end; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.sprs-doc-type { display:block; color:var(--muted,#687386); font-size:11px; margin-bottom:6px; }
+.sprs-doc-title { min-width:180px; width:min(360px,100%); font-size:18px; font-weight:750; }
+.sprs-doc-actions { display:flex; gap:7px; flex-wrap:wrap; }
+.sprs-doc-actions button { white-space:nowrap; }
+.sprs-line { display:grid; grid-template-columns:minmax(120px,1.5fr) minmax(90px,.7fr) minmax(130px,1fr) 34px; gap:8px; align-items:center; }
+
+.sprs-line { margin-bottom:8px; }
+.sprs-line input { width:100%; min-width:0; }
+.sprs-remove-line { width:32px; height:36px; border:1px solid var(--border,#e5e7eb); border-radius:8px; background:transparent; color:#b42318; font-size:20px; cursor:pointer; }
+.sprs-editor-foot { display:flex; justify-content:space-between; gap:10px; margin-top:15px; color:var(--muted,#687386); font-size:11px; }
+@media(max-width:760px) {
+ .sprs-subtabs { grid-template-columns:repeat(3,minmax(0,1fr)); }
+ .sprs-workspace { grid-template-columns:1fr; }
+ .sprs-doc-sidebar { order:0; }
+ .sprs-editor { order:1; }
+ .sprs-editor-head { align-items:stretch; flex-direction:column; }
+ .sprs-doc-title { width:100%; }
+}
+@media(max-width:480px) {
+ .sprs-line { grid-template-columns:minmax(100px,1.2fr) minmax(70px,.7fr) minmax(112px,1fr) 30px; gap:5px; }
+ .sprs-line input { padding:8px 6px; font-size:12px; }
+ .sprs-doc-actions button { flex:1; }
+ .sprs-heading { flex-direction:column; }
+}
+
+.sprs-heading { margin-bottom:12px; } .sprs-heading h2 { margin:0; } .sprs-subtab { min-height:42px; padding:9px 7px; } @media(max-width:420px){.sprs-subtabs{grid-template-columns:repeat(2,minmax(0,1fr));}}
+
+
+/* SPRS: match Search's viewport-locked layout. The document-type tabs stay
+   pinned beneath the app navigation; only the workspace content scrolls. */
+html:has(#appView.sprs-mode),
+body:has(#appView.sprs-mode) {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+body:has(#appView.sprs-mode) { height: 100dvh; }
+
+#appView.sprs-mode {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.sprs-mode .app-shell,
+#appView.sprs-mode .app-body {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.sprs-mode main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding-bottom: 8px;
+}
+#appView.sprs-mode #sprsTab.active {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+#appView.sprs-mode #sprsTab > .sprs-card {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  margin: 8px auto;
+  padding: 10px;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+#appView.sprs-mode #sprsTab .sprs-subtabs {
+  position: relative;
+  top: auto;
+  z-index: 3;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+  padding: 2px 0 8px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+#appView.sprs-mode #sprsTab .sprs-subtab {
+  min-height: 34px;
+  padding: 6px 7px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+#appView.sprs-mode #sprsTab .sprs-workspace {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  min-height: 0;
+  height: 0;
+  padding-top: 9px;
+  overflow: hidden;
+}
+
+
+
+#appView.sprs-mode #sprsTab .sprs-doc-sidebar,
+#appView.sprs-mode #sprsTab .sprs-editor {
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  padding: 9px;
+  border-radius: 9px;
+}
+#appView.sprs-mode #sprsTab .sprs-doc-create input,
+#appView.sprs-mode #sprsTab .sprs-doc-create button {
+  min-height: 34px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  font-size: 12px;
+}
+#appView.sprs-mode #sprsTab .sprs-document-list {
+  gap: 5px;
+  margin-top: 8px;
+}
+#appView.sprs-mode #sprsTab .sprs-document-item {
+  gap: 2px;
+  padding: 7px 8px;
+  font-size: 12px;
+}
+#appView.sprs-mode #sprsTab .sprs-editor-head {
+  gap: 8px;
+  margin-bottom: 10px;
+}
+#appView.sprs-mode #sprsTab .sprs-doc-title { font-size: 16px; }
+#appView.sprs-mode #sprsTab .sprs-line {
+  gap: 6px;
+  margin-bottom: 5px;
+}
+#appView.sprs-mode #sprsTab .sprs-line input {
+  margin: 3px 0;
+  padding: 7px 8px;
+  font-size: 13px;
+}
+#appView.sprs-mode #sprsTab .sprs-editor-foot { margin-top: 9px; }
+
+@media (min-width: 601px) {
+  #appView.sprs-mode #sprsTab > .sprs-card {
+    max-width: 1200px;
+    align-self: center;
+  }
+}
+@media (max-width: 760px) {
+  
+}
+@media (max-width: 600px) {
+  #appView.sprs-mode .app-shell { display: block; height: 100%; }
+  #appView.sprs-mode .app-body {
+    height: 100%;
+    padding-top: 52px;
+    box-sizing: border-box;
+  }
+  #appView.sprs-mode main {
+    height: calc(100% - 52px);
+    padding: 0 10px 6px;
+    box-sizing: border-box;
+  }
+  #appView.sprs-mode #sprsTab > .sprs-card {
+    margin: 6px 0;
+    padding: 9px;
+  }
+}
+@media (max-width: 420px) {
+  
+}
+
+/* SPRS document picker: compact dropdown attached to the active document type. */
+#appView.sprs-mode #sprsTab .sprs-subtabs { position:relative; }
+#appView.sprs-mode #sprsTab .sprs-doc-menu {
+  display:none;
+  position:relative;
+  z-index:5;
+  flex:0 0 auto;
+  margin:0 0 8px;
+  padding:10px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--card);
+  box-shadow:0 8px 24px rgba(0,0,0,.12);
+  max-height:min(42vh,320px);
+  overflow-y:auto;
+}
+#appView.sprs-mode #sprsTab .sprs-doc-menu.open { display:block; }
+#appView.sprs-mode #sprsTab .sprs-doc-create { display:flex; gap:8px; }
+#appView.sprs-mode #sprsTab .sprs-doc-create input { flex:1; min-width:0; }
+#appView.sprs-mode #sprsTab .sprs-document-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:6px; }
+#appView.sprs-mode #sprsTab .sprs-document-item { padding:8px 10px; }
+#appView.sprs-mode #sprsTab .sprs-empty:not(.hidden) { display:block; padding:10px 4px; color:var(--muted); }
+#appView.sprs-mode #sprsTab .sprs-workspace { padding-top:0; }
+#appView.sprs-mode #sprsTab .sprs-editor { grid-column:1 / -1; }
+
+/* SPRS: floating anchored dropdown (does not take up workspace layout space). */
+#appView.sprs-mode #sprsTab .sprs-card { position:relative; }
+#appView.sprs-mode #sprsTab .sprs-doc-menu {
+  display:block;
+  position:absolute;
+  z-index:30;
+  margin:0;
+  padding:10px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--card);
+  box-shadow:0 12px 30px rgba(0,0,0,.2);
+  max-height:min(55vh,380px);
+  overflow-y:auto;
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transform:translateY(-6px) scale(.98);
+  transform-origin:top left;
+  transition:opacity .14s ease, transform .14s ease, visibility .14s;
+}
+#appView.sprs-mode #sprsTab .sprs-doc-menu.open {
+  opacity:1;
+  visibility:visible;
+  pointer-events:auto;
+  transform:translateY(0) scale(1);
+}
+#appView.sprs-mode #sprsTab .sprs-doc-create { display:flex; gap:8px; }
+#appView.sprs-mode #sprsTab .sprs-doc-create input { flex:1; min-width:0; }
+#appView.sprs-mode #sprsTab .sprs-document-list { display:grid; grid-template-columns:1fr; gap:6px; }
+#appView.sprs-mode #sprsTab .sprs-document-item { padding:9px 10px; text-align:left; }
+#appView.sprs-mode #sprsTab .sprs-workspace { padding-top:0; }
+
+/* SPRS document picker uses the same plain dropdown treatment as the user menu. */
+#appView.sprs-mode #sprsTab .sprs-doc-menu {
+  display:block;
+  position:absolute;
+  z-index:30;
+  top:auto;
+  right:auto;
+  margin:0;
+  min-width:190px;
+  max-width:calc(100% - 16px);
+  padding:8px;
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:10px;
+  box-shadow:0 6px 20px rgba(0,0,0,.15);
+  max-height:min(55vh,380px);
+  overflow-y:auto;
+  opacity:1;
+  visibility:visible;
+  pointer-events:auto;
+  transform:none;
+  transition:none;
+}
+#appView.sprs-mode #sprsTab .sprs-doc-menu.hidden { display:none; }
+#appView.sprs-mode #sprsTab .sprs-doc-create { display:flex; gap:8px; }
+#appView.sprs-mode #sprsTab .sprs-doc-create input { flex:1; min-width:0; }
+#appView.sprs-mode #sprsTab .sprs-document-list { display:grid; grid-template-columns:1fr; gap:4px; }
+#appView.sprs-mode #sprsTab .sprs-document-item {
+  display:block;
+  width:100%;
+  text-align:left;
+  margin-top:4px;
+  padding:8px;
+}
+#appView.sprs-mode #sprsTab .sprs-workspace { padding-top:0; }
+
+
+/* SPRS document selector toolbar */
+#appView.sprs-mode #sprsTab .sprs-doc-toolbar {
+  display:flex; align-items:center; gap:7px; flex:0 0 auto;
+  padding:8px 0 9px; border-bottom:1px solid var(--line);
+}
+#appView.sprs-mode #sprsTab .sprs-doc-toolbar select {
+  flex:1 1 auto; min-width:0; width:100%; min-height:34px;
+  padding:6px 9px; font-size:12px;
+}
+#appView.sprs-mode #sprsTab .sprs-doc-toolbar button {
+  flex:0 0 auto; min-width:38px; min-height:34px;
+  padding:6px 10px; font-size:12px;
+}
+#appView.sprs-mode #sprsTab .sprs-doc-toolbar button:disabled { opacity:.45; cursor:not-allowed; }
+#appView.sprs-mode #sprsTab .sprs-workspace { padding-top:9px; }
+
+
+/* SPRS three-dot document actions menu */
+#appView.sprs-mode #sprsTab .sprs-more-wrap { position:relative; flex:0 0 auto; }
+#appView.sprs-mode #sprsTab .sprs-doc-toolbar .sprs-more-trigger {
+  min-width:36px; width:36px; height:34px; padding:0; font-size:22px; line-height:1;
+  display:flex; align-items:center; justify-content:center;
+}
+#appView.sprs-mode #sprsTab .sprs-more-menu {
+  position:absolute; z-index:50; top:calc(100% + 5px); right:0; min-width:140px;
+  padding:5px; border:1px solid var(--border,#e5e7eb); border-radius:9px;
+  background:var(--card-bg,var(--card,#fff)); box-shadow:0 6px 20px rgba(0,0,0,.16);
+}
+#appView.sprs-mode #sprsTab .sprs-more-menu.hidden { display:none; }
+#appView.sprs-mode #sprsTab .sprs-doc-toolbar .sprs-more-menu button {
+  display:block; width:100%; min-width:0; min-height:34px; padding:7px 10px;
+  border:0; border-radius:6px; background:transparent; color:inherit; text-align:left;
+  font-size:13px; cursor:pointer;
+}
+#appView.sprs-mode #sprsTab .sprs-more-menu button:hover { background:rgba(127,127,127,.12); }
+#appView.sprs-mode #sprsTab .sprs-more-menu button:disabled { opacity:.45; cursor:not-allowed; }
+
+
+/* SPRS barcode-first entry and compact item rows */
+#appView.sprs-mode #sprsTab .sprs-entry-barcode-row { display:flex; flex-direction:column; gap:4px; margin:0 0 12px; }
+#appView.sprs-mode #sprsTab .sprs-barcode-entry { width:100%; min-height:42px; padding:10px 12px; font-size:14px; }
+#appView.sprs-mode #sprsTab .sprs-entry-hint { color:var(--muted,#687386); font-size:11px; }
+#appView.sprs-mode #sprsTab .sprs-lines-list { display:block; }
+#appView.sprs-mode #sprsTab .sprs-line { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(90px,.65fr) minmax(130px,.9fr) 32px; align-items:center; gap:8px; margin:0; padding:7px; border:1px solid var(--line); border-radius:9px; }
+#appView.sprs-mode #sprsTab .sprs-line-barcode { min-width:0; overflow-wrap:anywhere; font-size:13px; font-weight:600; }
+#appView.sprs-mode #sprsTab .sprs-line input { width:100%; min-width:0; min-height:34px; padding:6px 8px; }
+#appView.sprs-mode #sprsTab .sprs-editor-empty { padding:18px 10px; text-align:center; color:var(--muted,#687386); font-size:13px; }
+#appView.sprs-mode #sprsTab .sprs-more-menu .sprs-menu-divider { height:1px; margin:4px 2px; background:var(--line); }
+.sprs-entry-modal-card { max-width:420px; }
+.sprs-entry-fields { grid-template-columns:1fr 1fr; }
+.sprs-entry-fields label { display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--muted,#687386); }
+.sprs-entry-fields input { width:100%; min-width:0; }
+@media(max-width:520px) {
+ #appView.sprs-mode #sprsTab .sprs-line { grid-template-columns:minmax(0,1fr) minmax(74px,.6fr) minmax(112px,.9fr) 30px; gap:5px; padding:5px; }
+ #appView.sprs-mode #sprsTab .sprs-line input { padding:6px 5px; font-size:12px; }
+ .sprs-entry-fields { grid-template-columns:1fr; }
+}
+
+/* SPRS item list follows the My Store card interaction pattern. */
+#appView.sprs-mode #sprsTab .sprs-entry-barcode-row { gap:8px; }
+#appView.sprs-mode #sprsTab .sprs-scan-btn { width:100%; min-height:42px; }
+#appView.sprs-mode #sprsTab .sprs-item-card { position:relative; cursor:pointer; padding:11px 14px; margin-bottom:8px; }
+#appView.sprs-mode #sprsTab .sprs-item-card:active { transform:scale(.995); }
+#appView.sprs-mode #sprsTab .sprs-item-card .sprs-remove-line { position:absolute; right:8px; top:7px; width:27px; height:27px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--card); color:#b42318; font-size:17px; line-height:25px; text-align:center; }
+#appView.sprs-mode #sprsTab .sprs-item-card .store-card-row-1 { padding-right:30px; }
+
+
+
+/* SPRS editor uses the same modal-card sizing and viewport positioning as My Store. */
+#sprsEntryModal .modal-card {
+  position: fixed;
+  top: var(--modal-top, 50%);
+  left: var(--modal-left, 50%);
+  transform: var(--modal-transform, translate(-50%, -50%));
+  z-index: 101;
+  width: min(680px, calc(var(--visual-viewport-width, 100vw) - 36px));
+  max-width: 100%;
+  max-height: min(calc(var(--visual-viewport-height, 100dvh) - 36px), 760px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  box-sizing: border-box;
+}
+@media (max-width: 600px) {
+  #sprsEntryModal {
+    align-items: flex-start;
+    padding: 0;
+  }
+  #sprsEntryModal .modal-card {
+    position: fixed;
+    top: calc(var(--modal-top, 0px) + 8px);
+    left: calc(var(--modal-left, 0px) + 8px);
+    right: auto;
+    transform: none;
+    width: calc(var(--visual-viewport-width, 100vw) - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: min(calc(65dvh - 16px), calc(var(--visual-viewport-height, 65dvh) - 16px));
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+}
+
+
+/* SPRS edit fields follow the exact My Store modal grid structure. */
+#sprsEntryModal .sprs-entry-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  grid-template-rows: 38px 38px auto;
+  gap: 16px;
+  min-width: 0;
+}
+#sprsEntryModal .sprs-entry-fields > #sprsEntryQty {
+  grid-column: 2;
+  grid-row: 2;
+}
+#sprsEntryModal .sprs-entry-fields > #sprsEntryPrice {
+  grid-column: 2;
+  grid-row: 1;
+}
+#sprsEntryModal .sprs-entry-date {
+  grid-column: 1 / -1;
+}
+#sprsEntryModal #sprsEntryPrice {
+  opacity: .75;
+  cursor: default;
+}
+#sprsEntryModal #sprsEntryDateBtn {
+  width: 100%;
+}
+#sprsEntryModal #sprsEntryDate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  #sprsEntryModal .sprs-entry-fields {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+    grid-template-rows: 38px 38px auto;
+    gap: 16px;
+  }
+}
+
+
+/* SPRS list: quantity is bold; dates remain regular weight on the same row. */
+#appView.sprs-mode #sprsTab .sprs-item-card .sprs-qty-date {
+  display: block;
+  font-weight: 400;
+}
+#appView.sprs-mode #sprsTab .sprs-item-card .sprs-qty-date strong {
+  font-weight: 700;
+}
+#appView.sprs-mode #sprsTab .sprs-item-card .sprs-qty-date span {
+  font-weight: 400;
+}

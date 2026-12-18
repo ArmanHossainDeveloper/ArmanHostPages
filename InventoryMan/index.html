@@ -34,6 +34,7 @@
             <button class="tab" data-tab="inventoryTab">My Store</button>
             <button class="tab" data-tab="stockTab">Inventory</button>
             <button class="tab" data-tab="receiveTab">Receive Items</button>
+            <button class="tab" data-tab="sprsTab">SPRS</button>
           </div>
         </div>
       </aside>
@@ -63,6 +64,80 @@
         </div>
 
         <main>
+
+
+          <!-- SPRS: isolated local-only document workspace -->
+          <section id="sprsTab" class="tab-content">
+            <section class="card sprs-card">
+              <div class="sprs-subtabs" role="tablist" aria-label="SPRS document types">
+                <button type="button" class="sprs-subtab active" data-sprs-type="vendorInvoice">Vendor<br>Invoice</button>
+                <button type="button" class="sprs-subtab" data-sprs-type="vendorReturn">Vendor<br>Return</button>
+                <button type="button" class="sprs-subtab" data-sprs-type="warehouseTransfer">Warehouse<br>Transfer</button>
+                <button type="button" class="sprs-subtab" data-sprs-type="warehouseReceive">Warehouse<br>Receive</button>
+                <button type="button" class="sprs-subtab" data-sprs-type="storeTransfer">Store<br>Transfer</button>
+                <button type="button" class="sprs-subtab" data-sprs-type="storeReceive">Store<br>Receive</button>
+                <button type="button" class="sprs-subtab" data-sprs-type="wastage">Store<br>Wastage</button>
+                <button type="button" class="sprs-subtab" data-sprs-type="barcodeCount">Barcode<br>Count</button>
+              </div>
+              <div class="sprs-doc-toolbar">
+                <select id="sprsDocumentSelect" aria-label="Select SPRS document">
+                  <option value="">Select document</option>
+                </select>
+                <div class="sprs-more-wrap">
+                  <button type="button" id="sprsMoreBtn" class="secondary sprs-more-trigger" aria-label="Document actions" aria-haspopup="true" aria-expanded="false" title="More actions">⋮</button>
+                  <div id="sprsMoreMenu" class="sprs-more-menu hidden" role="menu">
+                    <button type="button" id="sprsEditDocNameBtn" role="menuitem" title="Rename selected document">Rename</button>
+                    <button type="button" id="sprsSaveDocBtn" role="menuitem" title="Save document">Save</button>
+                    <button type="button" id="sprsDeleteDocBtn" role="menuitem" title="Delete selected document">Delete</button>
+                    <div class="sprs-menu-divider"></div>
+                    <button type="button" id="sprsCreateDocBtn" role="menuitem" title="Add new document">Add new</button>
+                  </div>
+                </div>
+              </div>
+              <div class="sprs-workspace">
+                <div class="sprs-editor" id="sprsEditor">
+                  <div class="sprs-editor-empty">Select a document or create a new one.</div>
+                </div>
+              </div>
+            </section>
+          </section>
+
+          <div id="sprsEntryModal" class="modal hidden" aria-hidden="true">
+            <div class="modal-backdrop" data-sprs-modal-close></div>
+            <div class="modal-card sprs-entry-modal-card" role="dialog" aria-modal="true" aria-labelledby="sprsEntryModalTitle">
+              <div class="modal-head">
+                <div>
+                  <h2 id="sprsEntryModalTitle">Item</h2>
+                  <div id="sprsEntryBarcode" class="modal-subtitle"></div>
+                </div>
+              </div>
+              <div class="modal-grid sprs-entry-fields">
+                <div id="sprsEntryBarcodeWrap" class="modal-barcode-box" aria-label="Barcode">
+                  <svg id="sprsEntryBarcodeSvg" class="modal-barcode-svg" role="img" aria-label="Code128 barcode"></svg>
+                  <div id="sprsEntryBarcodeText" class="modal-barcode-text"></div>
+                </div>
+                <input id="sprsEntryPrice" type="number" min="0" step="any" inputmode="decimal" autocomplete="off" placeholder="SPRS price" aria-label="SPRS price">
+                <input id="sprsEntryQty" type="number" min="0.0001" step="any" inputmode="decimal" enterkeyhint="done" placeholder="Quantity" aria-label="Quantity">
+                <div class="modal-wide modal-expiry-editor sprs-entry-date">
+                  <div class="expiry-date-picker-row">
+                    <button type="button" id="sprsEntryDateBtn" class="expiry-picker-btn">
+                      <span id="sprsEntryDateLabel">Add date</span>
+                    </button>
+                    <input id="sprsEntryDate" type="hidden" aria-label="Selected date">
+                  </div>
+                  <div class="expiry-date-scroll">
+                    <div id="sprsEntryDates" class="expiry-date-list" aria-live="polite"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="modal-actions">
+                <button type="button" id="sprsEntryRemoveBtn" class="danger hidden">Remove</button>
+                <span class="modal-actions-spacer"></span>
+                <button type="button" id="sprsEntryCancelBtn" data-sprs-modal-close>Cancel</button>
+                <button type="button" id="sprsEntrySaveBtn" class="primary">Add item</button>
+              </div>
+            </div>
+          </div>
 
           <!-- SEARCH -->
           <section id="searchTab" class="tab-content active">
