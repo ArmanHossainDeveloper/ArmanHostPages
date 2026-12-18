@@ -4137,14 +4137,14 @@
     if (!host) return;
     var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
     if (!doc) {
-      host.innerHTML = '<div class="sprs-editor-empty">Select a document or create a new one.</div>';
+      host.innerHTML = '<div class="sprs-editor-empty"></div>';
       return;
     }
     var lines = Array.isArray(doc.lines) ? doc.lines : [];
     host.innerHTML = '<div class="sprs-entry-barcode-row">' +
       '<input id="sprsBarcodeInput" class="sprs-barcode-entry" type="text" inputmode="numeric" autocomplete="off" placeholder="Type barcode" aria-label="Barcode">' +
       '<button type="button" id="sprsScanBarcodeBtn" class="primary store-scan-btn sprs-scan-btn">Scan Barcode</button>' +
-      '<span class="sprs-entry-hint">Scan or enter a barcode</span></div>' +
+      '</div>' +
       '<div id="sprsLines" class="sprs-lines-list">' + (lines.length ? lines.map(function (line, i) {
         var code = String(line.barcode || '');
         var info = productInfo(code);
@@ -4163,7 +4163,7 @@
           '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
           '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong>' + (dateText ? '<span> pcs - ' + esc(dateText) + '</span>' : '') + '</div>' +
           '</article>';
-      }).join('') : '<div class="sprs-editor-empty">No items yet. Scan or enter a barcode above.</div>') + '</div>';  }
+      }).join('') : '<div class="sprs-editor-empty"></div>') + '</div>';  }
   function sprsRender() {
     var tabs = document.querySelectorAll('[data-sprs-type]');
     tabs.forEach(function (b) {
