@@ -1573,6 +1573,10 @@
     var notesText = r.n == null ? '' : String(r.n);
     var stateClass = r.editing ? ' edited' : '';
     var priceText = r.p == null ? '' : formatPriceValue(r.p);
+    // This value must be local to each card render. Without it,
+    // storeCardMarkup throws ReferenceError and neither Store nor Search
+    // can render any product cards.
+    var hasPrice = r.p != null && String(r.p).trim() !== '';
 
     return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '" data-vkey="' + esc(storeRowKey(r, i)) + '">' +
       '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(r.b || '') + '</span>' +
@@ -3416,7 +3420,11 @@
     });
 
     // Mount/update only the data-heavy view the user has opened.
-    if (tabId === 'inventoryTab' && storeNeedsRender) renderStoreWindow();
+    if (tabId === 'inventoryTab') {
+      storeNeedsRender = true;
+      renderStoreWindow();
+    }
+    if (tabId === 'searchTab' && searchQuery) renderSearchResults();
     if (tabId === 'priceTab' && priceNeedsRender) renderPriceCheck();
     if (tabId === 'expiryTab' && expiryNeedsRender) renderExpiry();
     if (tabId === 'expirySubmissionTab' && expirySubmissionNeedsRender) renderExpirySubmission();
@@ -4086,6 +4094,8 @@
   var sprsType = 'vendorInvoice';
   // Subtab visibility is deliberately volatile: visible again after every reload.
   var sprsSubtabsVisible = true;
+  // Barcode entry controls can be hidden temporarily to maximize document workspace.
+  var sprsBarcodeToolsVisible = true;
   var sprsActiveDocId = null;
   var sprsActiveDocsByType = load('inv_sprs_active_docs_v1', {});
   if (!sprsActiveDocsByType || typeof sprsActiveDocsByType !== 'object' || Array.isArray(sprsActiveDocsByType)) sprsActiveDocsByType = {};
@@ -4293,7 +4303,7 @@
       return;
     }
     var lines = Array.isArray(doc.lines) ? doc.lines : [];
-    host.innerHTML = '<div class="sprs-entry-barcode-row">' +
+    host.innerHTML = '<div class="sprs-entry-barcode-row' + (sprsBarcodeToolsVisible ? '' : ' hidden') + '">' +
       '<input id="sprsBarcodeInput" class="sprs-barcode-entry" type="text" inputmode="numeric" autocomplete="off" placeholder="Type barcode" aria-label="Barcode">' +
       '<button type="button" id="sprsScanBarcodeBtn" class="primary store-scan-btn sprs-scan-btn">Scan Barcode</button>' +
       '</div>' +
@@ -4541,11 +4551,43 @@
     sprsToggleSubtabsBtn.title = sprsSubtabsVisible ? 'Hide document type tabs' : 'Show document type tabs';
     sprsToggleSubtabsBtn.setAttribute('aria-expanded', sprsSubtabsVisible ? 'true' : 'false');
   }
-  sprsToggleSubtabsBtn.addEventListener('click', function () {
-    sprsSubtabsVisible = !sprsSubtabsVisible;
-    sprsUpdateSubtabsVisibility();
-  });
+  // Guard the optional menu control so a cached/older HTML shell cannot
+  // abort the rest of app initialization (including Store and Search).
+  if (sprsToggleSubtabsBtn) {
+    sprsToggleSubtabsBtn.addEventListener('click', function () {
+      sprsSubtabsVisible = !sprsSubtabsVisible;
+      sprsUpdateSubtabsVisibility();
+    });
+  }
   sprsUpdateSubtabsVisibility();
+
+  var sprsToggleBarcodeToolsBtn = $('sprsToggleBarcodeToolsBtn');
+  function sprsUpdateBarcodeToolsVisibility() {
+    if (sprsToggleBarcodeToolsBtn) {
+      sprsToggleBarcodeToolsBtn.textContent = sprsBarcodeToolsVisible
+        ? 'Hide Barcode Input & Scanner'
+        : 'Show Barcode Input & Scanner';
+      sprsToggleBarcodeToolsBtn.title = sprsBarcodeToolsVisible
+        ? 'Hide barcode input and scanner controls to save space'
+        : 'Show barcode input and scanner controls';
+      sprsToggleBarcodeToolsBtn.setAttribute('aria-checked', sprsBarcodeToolsVisible ? 'true' : 'false');
+    }
+    var row = $('sprsEditor') && $('sprsEditor').querySelector('.sprs-entry-barcode-row');
+    if (row) row.classList.toggle('hidden', !sprsBarcodeToolsVisible);
+  }
+  sprsListen('sprsToggleBarcodeToolsBtn', 'click', function () {
+    sprsBarcodeToolsVisible = !sprsBarcodeToolsVisible;
+    sprsUpdateBarcodeToolsVisibility();
+    sprsCloseMoreMenu();
+  });
+  sprsUpdateBarcodeToolsVisibility();
+
+  // Keep optional SPRS controls from aborting the entire application when an older HTML shell is cached/deployed.
+  function sprsListen(id, eventName, handler) {
+    var element = $(id);
+    if (element) element.addEventListener(eventName, handler);
+    return element;
+  }
 
   var sprsMoreBtn = $('sprsMoreBtn');
   var sprsMoreMenu = $('sprsMoreMenu');
@@ -4554,23 +4596,25 @@
     sprsMoreMenu.classList.add('hidden');
     sprsMoreBtn.setAttribute('aria-expanded', 'false');
   }
-  sprsMoreBtn.addEventListener('click', function (e) {
-    e.stopPropagation();
-    var opening = sprsMoreMenu.classList.contains('hidden');
-    sprsMoreMenu.classList.toggle('hidden', !opening);
-    sprsMoreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-  });
-  sprsMoreMenu.addEventListener('click', function (e) { e.stopPropagation(); });
+  if (sprsMoreBtn && sprsMoreMenu) {
+    sprsMoreBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var opening = sprsMoreMenu.classList.contains('hidden');
+      sprsMoreMenu.classList.toggle('hidden', !opening);
+      sprsMoreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    });
+    sprsMoreMenu.addEventListener('click', function (e) { e.stopPropagation(); });
+  }
   document.addEventListener('click', sprsCloseMoreMenu);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') sprsCloseMoreMenu(); });
-  $('sprsCreateDocBtn').addEventListener('click', function () { sprsCloseMoreMenu(); sprsCreateDocument(); });
-  $('sprsDocumentSelect').addEventListener('change', function () {
+  sprsListen('sprsCreateDocBtn', 'click', function () { sprsCloseMoreMenu(); sprsCreateDocument(); });
+  sprsListen('sprsDocumentSelect', 'change', function () {
     if (sprsActiveDocId) { sprsCollectEditor(); saveSprsDocs(); }
     sprsActiveDocId = this.value || null;
     sprsRememberActiveDoc();
     sprsRender();
   });
-  $('sprsEditDocNameBtn').addEventListener('click', function () {
+  sprsListen('sprsEditDocNameBtn', 'click', function () {
     sprsCloseMoreMenu();
     var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
     if (!doc) return;
@@ -4585,7 +4629,7 @@
     sprsQueueDocumentIndex();
     sprsRender();
   });
-  $('sprsEditor').addEventListener('keydown', function (e) {
+  sprsListen('sprsEditor', 'keydown', function (e) {
     if (e.target.id === 'sprsBarcodeInput' && e.key === 'Enter') {
       e.preventDefault();
       var barcode = e.target.value.trim();
@@ -4597,7 +4641,7 @@
       sprsSaveEntryModal();
     }
   });
-  $('sprsEditor').addEventListener('click', function (e) {
+  sprsListen('sprsEditor', 'click', function (e) {
     if (!e.target.closest('#sprsScanBarcodeBtn')) return;
     activeBarcodeScanHandler = function (code) {
       sprsCollectEditor();
@@ -4606,15 +4650,15 @@
     };
     startBarcodeScanner();
   });
-  $('sprsEntryQty').addEventListener('focus', function () {
+  sprsListen('sprsEntryQty', 'focus', function () {
     var input = this;
     // Defer selection until the mobile browser has completed focus handling.
     setTimeout(function () {
       if (document.activeElement === input && typeof input.select === 'function') input.select();
     }, 0);
   });
-  $('sprsEntrySaveBtn').addEventListener('click', sprsSaveEntryModal);
-  $('sprsEntryRemoveBtn').addEventListener('click', function () {
+  sprsListen('sprsEntrySaveBtn', 'click', sprsSaveEntryModal);
+  sprsListen('sprsEntryRemoveBtn', 'click', function () {
     if (sprsEditingLineIndex === null) return;
     if (!confirm('Remove this item from the SPRS document?')) return;
     var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
@@ -4628,10 +4672,10 @@
     sprsRenderEditor();
 
   });
-  $('sprsEntryModal').addEventListener('click', function (e) {
+  sprsListen('sprsEntryModal', 'click', function (e) {
     if (e.target.hasAttribute('data-sprs-modal-close')) sprsCloseEntryModal();
   });
-  $('sprsEntryDateBtn').addEventListener('click', function () {
+  sprsListen('sprsEntryDateBtn', 'click', function () {
     openCustomDatePicker('sprs');
   });
   // Tapping a non-field control or the backdrop must release the current
@@ -4658,7 +4702,7 @@
       sprsSaveEntryModal();
     }
   });
-  $('sprsEditor').addEventListener('click', function (e) {
+  sprsListen('sprsEditor', 'click', function (e) {
     if (e.target.closest('.sprs-item-check')) { e.stopPropagation(); return; }
     var editCard = e.target.closest('[data-sprs-edit-line]');
     if (editCard) {
@@ -4669,7 +4713,7 @@
       if (line) sprsOpenEntryModal(line.barcode, lineIndex);
     }
   });
-  $('sprsEditor').addEventListener('change', function (e) {
+  sprsListen('sprsEditor', 'change', function (e) {
     if (e.target.matches('.sprs-item-check')) {
       var checkedCard = e.target.closest('[data-sprs-check-key]');
       if (checkedCard) {
@@ -4732,7 +4776,7 @@
     link.remove();
     URL.revokeObjectURL(url);
   }
-  $('sprsDownloadCsvBtn').addEventListener('click', function () {
+  sprsListen('sprsDownloadCsvBtn', 'click', function () {
     sprsCloseMoreMenu();
     sprsDownloadSelectedCsv();
   });
@@ -4749,19 +4793,19 @@
       totalButton.setAttribute('aria-checked', String(sprsDisplayTotalPricePerUnit));
     }
   }
-  $('sprsInputPriceWithoutVatBtn').addEventListener('click', function () {
+  sprsListen('sprsInputPriceWithoutVatBtn', 'click', function () {
     sprsDisplayPriceWithVat = !sprsDisplayPriceWithVat;
     updateSprsPriceDisplayToggles();
     sprsRenderEditor();
   });
-  $('sprsInputTotalPriceBtn').addEventListener('click', function () {
+  sprsListen('sprsInputTotalPriceBtn', 'click', function () {
     sprsDisplayTotalPricePerUnit = !sprsDisplayTotalPricePerUnit;
     updateSprsPriceDisplayToggles();
     sprsRenderEditor();
   });
   updateSprsPriceDisplayToggles();
 
-  $('sprsToggleAllChecksBtn').addEventListener('click', function () {
+  sprsListen('sprsToggleAllChecksBtn', 'click', function () {
     sprsCloseMoreMenu();
     var cards = Array.prototype.slice.call($('sprsLines').querySelectorAll('.sprs-item-card'));
     if (!cards.length) return;
@@ -4780,7 +4824,7 @@
     });
   });
 
-  $('sprsSubmitDocBtn').addEventListener('click', function () {
+  sprsListen('sprsSubmitDocBtn', 'click', function () {
     sprsCloseMoreMenu();
     if (!sprsActiveDocId) return;
 
@@ -4811,7 +4855,7 @@
 
       var validDates = [];
       rawDates.forEach(function (isoDate) {
-        var parts = String(isoDate || '').match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+        var parts = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
         if (!parts) { skippedInvalid++; return; }
         var date = parts[3] + '-' + parts[2] + '-' + parts[1];
         if (validDates.indexOf(date) === -1) validDates.push(date);
@@ -4898,7 +4942,7 @@
     if (skippedInvalid) summary += ' ' + skippedInvalid + ' invalid date(s) skipped.';
     toast(summary);
   });
-  $('sprsDeleteDocBtn').addEventListener('click', function () {
+  sprsListen('sprsDeleteDocBtn', 'click', function () {
     sprsCloseMoreMenu();
     if (!sprsActiveDocId) return;
     if (!confirm('Delete this SPRS document? This cannot be undone.')) return;
@@ -4933,13 +4977,6 @@
 
   S.master = loadMasterRaw() || emptyMaster();
 
-  // Render SPRS only after the cached master database is loaded. SPRS cards
-  // resolve product, vendor, category, and returnability details from S.master;
-  // rendering earlier leaves those fields blank until the next user interaction.
-  sprsRestoreActiveDoc();
-  sprsRender();
-  sprsPullFromServer();
-
   S.rows = load(K.rows, []).map(function (r) {
     ensureLocalRowId(r);
     r.editing = false;
@@ -4954,6 +4991,20 @@
 
   show('app');
   render();
+
+  // Initialize SPRS only after both the master catalog and My Store rows are
+  // loaded. This prevents SPRS startup from observing partially initialized
+  // application data or interfering with the first Store/Search render.
+  try {
+    sprsRestoreActiveDoc();
+    sprsRender();
+    Promise.resolve(sprsPullFromServer()).catch(function (sprsPullError) {
+      console.error('SPRS server restore failed:', sprsPullError);
+    });
+  } catch (sprsInitError) {
+    console.error('SPRS initialization failed; continuing with Store and Search.', sprsInitError);
+  }
+
   updateBackgroundActivity();
   drainSyncQueue();
 
