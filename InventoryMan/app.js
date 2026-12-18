@@ -3445,25 +3445,42 @@
   function backupPayload() {
     // STORE DATA ARRAY
     // Column order (documented here, not stored as a header row):
-    // barcode, price, name, expiryDates, expiredQtyJson.
+    // barcode, price, name, expiryDates, expiredQtyJson, sprsBarcodeDataJson.
     var storeData = [];
 
     (Array.isArray(S.rows) ? S.rows : []).forEach(function (row) {
+      var barcode = String(row.b || '');
+      var sprsEntries = [];
+      (Array.isArray(sprsDocs) ? sprsDocs : []).forEach(function (doc) {
+        (Array.isArray(doc.lines) ? doc.lines : []).forEach(function (line) {
+          if (String(line.barcode || '').trim() === barcode.trim()) {
+            sprsEntries.push([
+              Number(doc.id),
+              Number(line.qty || 0),
+              Array.isArray(line.dates) ? line.dates.slice() : []
+            ]);
+          }
+        });
+      });
       storeData.push([
-        String(row.b || ''),
+        barcode,
         row.p == null ? '' : row.p,
         row.n == null ? '' : row.n,
         row.x == null ? '' : row.x,
-        JSON.stringify(row.expiredQty || {})
+        JSON.stringify(row.expiredQty || {}),
+        JSON.stringify(sprsEntries)
       ]);
     });
 
     return {
       app: 'InventoryMan',
-      formatVersion: 4,
+      formatVersion: 5,
       exportedAt: new Date().toISOString(),
       exportedFor: String(S.user || ''),
-      storeData: storeData
+      storeData: storeData,
+      // Three-dimensional array grouped by SPRS document type:
+      // [typeIndex][documentIndex] = [documentId, documentName].
+      sprsDocumentData: sprsDocumentIndex()
     };
   }
 
@@ -3519,15 +3536,15 @@
   }
 
   function validateBackupPayload(data) {
-    if (!data || typeof data !== 'object' || data.app !== 'InventoryMan' || data.formatVersion !== 4) {
-      throw new Error('This is not a current InventoryMan backup file (format version 4).');
+    if (!data || typeof data !== 'object' || data.app !== 'InventoryMan' || data.formatVersion !== 5) {
+      throw new Error('This is not a current InventoryMan backup file (format version 5).');
     }
     if (!Array.isArray(data.storeData)) {
       throw new Error('The backup file is incomplete or has an invalid format.');
     }
 
     data.storeData.forEach(function (row) {
-      if (!Array.isArray(row) || row.length !== 5 || !String(row[0] || '').trim()) {
+      if (!Array.isArray(row) || row.length !== 6 || !String(row[0] || '').trim()) {
         throw new Error('The backup contains an inventory record without a valid barcode.');
       }
       try {
@@ -3536,7 +3553,22 @@
       } catch (e) {
         throw new Error('The backup contains invalid expired-quantity data.');
       }
+      try {
+        var sprsEntries = JSON.parse(String(row[5] || '[]'));
+        if (!Array.isArray(sprsEntries) || sprsEntries.some(function (entry) {
+          return !Array.isArray(entry) || entry.length !== 3 || !Number.isInteger(Number(entry[0])) || !Array.isArray(entry[2]);
+        })) throw new Error();
+      } catch (e) {
+        throw new Error('The backup contains invalid SPRS barcode data.');
+      }
     });
+    if (!Array.isArray(data.sprsDocumentData) || data.sprsDocumentData.length !== 8 || data.sprsDocumentData.some(function (group) {
+      return !Array.isArray(group) || group.some(function (pair) {
+        return !Array.isArray(pair) || pair.length !== 2 || !Number.isInteger(Number(pair[0]));
+      });
+    })) {
+      throw new Error('The backup contains invalid SPRS document header data.');
+    }
     return data;
   }
 
@@ -3645,12 +3677,59 @@
     return deletes;
   }
 
+  function backupSprsDocumentsToObjects(data) {
+    var docs = [];
+    data.sprsDocumentData.forEach(function (group, typeIndex) {
+      group.forEach(function (pair) {
+        docs.push({
+          id: Number(pair[0]),
+          type: sprsTypes[typeIndex].id,
+          name: String(pair[1] || ''),
+          lines: [],
+          createdAt: '',
+          updatedAt: ''
+        });
+      });
+    });
+    var byId = Object.create(null);
+    docs.forEach(function (doc) { byId[String(doc.id)] = doc; });
+    data.storeData.forEach(function (row) {
+      var barcode = String(row[0] || '').trim();
+      var entries = JSON.parse(String(row[5] || '[]'));
+      entries.forEach(function (entry) {
+        var doc = byId[String(Number(entry[0]))];
+        if (!doc) throw new Error('SPRS barcode data refers to a missing document.');
+        doc.lines.push({
+          barcode: barcode,
+          price: '',
+          qty: entry[1] == null ? '' : String(entry[1]),
+          dates: entry[2].map(String)
+        });
+      });
+    });
+    return docs;
+  }
+
+  function mergeBackupSprsDocuments(existingDocs, backupDocs) {
+    var result = (existingDocs || []).map(function (doc) { return cloneBackupValue(doc); });
+    backupDocs.forEach(function (backupDoc) {
+      var index = result.findIndex(function (doc) { return Number(doc.id) === Number(backupDoc.id); });
+      if (index >= 0) result[index] = cloneBackupValue(backupDoc);
+      else result.push(cloneBackupValue(backupDoc));
+    });
+    return result;
+  }
+
   function applyBackupRestore() {
     if (!selectedBackupFileData) return toast('Choose a backup file first.', true);
 
     try {
       var mode = $('backupRestoreMode').value;
       var backupRows = backupStoreRowsToObjects(selectedBackupFileData.storeData);
+      var backupSprsDocs = backupSprsDocumentsToObjects(selectedBackupFileData);
+      var nextSprsDocs = mode === 'replace'
+        ? backupSprsDocs
+        : mergeBackupSprsDocuments(sprsDocs, backupSprsDocs);
       var nextRows;
       var nextQueue;
 
@@ -3675,28 +3754,47 @@
 
       var oldRows = localStorage.getItem(K.rows);
       var oldQueue = localStorage.getItem(syncQueueKey());
+      var oldSprsDocs = localStorage.getItem('inv_sprs_documents_v1');
 
       try {
         localStorage.setItem(K.rows, JSON.stringify(nextRows));
         localStorage.setItem(syncQueueKey(), JSON.stringify(nextQueue));
+        localStorage.setItem('inv_sprs_documents_v1', JSON.stringify(nextSprsDocs));
       } catch (err) {
         try {
           if (oldRows == null) localStorage.removeItem(K.rows);
           else localStorage.setItem(K.rows, oldRows);
           if (oldQueue == null) localStorage.removeItem(syncQueueKey());
           else localStorage.setItem(syncQueueKey(), oldQueue);
+          if (oldSprsDocs == null) localStorage.removeItem('inv_sprs_documents_v1');
+          else localStorage.setItem('inv_sprs_documents_v1', oldSprsDocs);
         } catch (rollbackError) {}
         return toast('Restore failed. Your existing application data was kept. The backup may be too large for this device.', true);
       }
 
       S.rows = nextRows;
       syncQueue = nextQueue;
+      sprsDocs = nextSprsDocs;
+      sprsRestoreActiveDoc();
+      saveSprsDocs();
+      // Re-queue restored SPRS metadata and barcode entries so the restored
+      // data is also written back to the account's server-side SPRS columns.
+      sprsQueueDocumentIndex();
+      var restoredSprsBarcodes = Object.create(null);
+      sprsDocs.forEach(function (doc) {
+        (doc.lines || []).forEach(function (line) {
+          var code = String(line.barcode || '').trim();
+          if (code) restoredSprsBarcodes[code] = true;
+        });
+      });
+      Object.keys(restoredSprsBarcodes).forEach(sprsQueueBarcode);
       storeViewDirty = true;
       searchRowsRef = null;
       closeBackupRestore();
       render();
       renderExpiry();
       renderExpirySubmission();
+      sprsRender();
       updateBackgroundActivity();
 
       if (navigator.onLine && syncQueue.length) drainSyncQueue();
@@ -4483,6 +4581,55 @@
       (changedDoc && changedDoc.lines || []).forEach(function (line) { sprsQueueBarcode(line.barcode); });
     }
   });
+  function sprsCsvCell(value) {
+    var text = String(value == null ? '' : value);
+    // Quote only fields that require it. This keeps the first header cell
+    // readable in Google Sheets while preserving commas, quotes and newlines.
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  }
+  function sprsDownloadSelectedCsv() {
+    if (!sprsActiveDocId) return;
+    var doc = sprsCollectEditor() || sprsDocs.find(function (d) {
+      return d.id === sprsActiveDocId && d.type === sprsType;
+    });
+    if (!doc) return;
+    saveSprsDocs();
+
+    var rows = [['SL', 'SKU', 'Barcode', 'Description', 'Qty', 'Dates']];
+    (Array.isArray(doc.lines) ? doc.lines : []).forEach(function (line, index) {
+      var info = productInfo(line.barcode);
+      var dates = Array.isArray(line.dates) ? line.dates.map(function (date) {
+        return String(date).split('-').reverse().join('-');
+      }).join(', ') : '';
+      rows.push([
+        index + 1,
+        info ? info.sku : '',
+        line.barcode || '',
+        info ? info.details : '',
+        line.qty == null ? '' : line.qty,
+        dates
+      ]);
+    });
+
+    var csv = rows.map(function (row) {
+      return row.map(sprsCsvCell).join(',');
+    }).join('\r\n');
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    var safeName = String(doc.name || 'SPRS document').replace(/[\\\\/:*?"<>|]+/g, '_').trim();
+    link.href = url;
+    link.download = (safeName || 'SPRS document') + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+  $('sprsDownloadCsvBtn').addEventListener('click', function () {
+    sprsCloseMoreMenu();
+    sprsDownloadSelectedCsv();
+  });
+
   $('sprsSaveDocBtn').addEventListener('click', function () {
     sprsCloseMoreMenu();
     if (!sprsActiveDocId) return;
