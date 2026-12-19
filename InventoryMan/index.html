@@ -94,6 +94,7 @@
                     <button type="button" id="sprsSubmitDocBtn" role="menuitem" title="Submit dates to My Store and delete this document">Submit</button>
                     <button type="button" id="sprsDownloadCsvBtn" role="menuitem" title="Download selected document as CSV">Download CSV</button>
                     <button type="button" id="sprsDeleteDocBtn" role="menuitem" title="Delete selected document">Delete</button>
+                    <button type="button" id="sprsMoveItemsBtn" role="menuitem" title="Move selected items to another document">Move</button>
                     <div class="sprs-menu-divider"></div>
                     <button type="button" id="sprsInputPriceWithoutVatBtn" role="menuitemcheckbox" aria-checked="false" title="Display prices including 15% VAT">Input price without VAT</button>
                     <button type="button" id="sprsInputTotalPriceBtn" role="menuitemcheckbox" aria-checked="false" title="Display total price divided by quantity">Input total price</button>
@@ -406,6 +407,30 @@
       <div class="modal-actions">
         <span class="modal-actions-spacer"></span>
         <button type="button" data-sync-queue-close>Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- SPRS MOVE DESTINATION -->
+  <div id="sprsMoveModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-sprs-move-close></div>
+    <div class="modal-card sprs-move-card" role="dialog" aria-modal="true" aria-labelledby="sprsMoveTitle">
+      <div class="modal-head">
+        <div>
+          <h2 id="sprsMoveTitle">Move selected items</h2>
+          <div id="sprsMoveSubtitle" class="modal-subtitle">Choose a destination document from any SPRS subtab.</div>
+        </div>
+        <button type="button" class="modal-close" data-sprs-move-close aria-label="Close">×</button>
+      </div>
+      <div id="sprsMoveDocumentList" class="sprs-move-document-list"></div>
+      <div id="sprsMoveConfirm" class="sprs-move-confirm hidden">
+        <div id="sprsMoveConfirmText"></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="sprsMoveBackBtn" class="hidden">Back</button>
+        <span class="modal-actions-spacer"></span>
+        <button type="button" data-sprs-move-close>Cancel</button>
+        <button type="button" id="sprsMoveConfirmBtn" class="primary hidden">Confirm move</button>
       </div>
     </div>
   </div>

@@ -3231,3 +3231,55 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
   flex:0 0 auto; min-width:72px; min-height:34px; padding:6px 9px;
   white-space:nowrap; font-size:12px;
 }
+
+
+/* SPRS move destination picker */
+.sprs-move-card { width: min(620px, calc(var(--visual-viewport-width, 100vw) - 28px)); }
+.sprs-move-document-list {
+  max-height: min(58dvh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 2px 8px;
+}
+.sprs-move-group { margin-top: 12px; }
+.sprs-move-group-title {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--bg, var(--card));
+  color: var(--muted, var(--fg));
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+.sprs-move-document {
+  display: flex !important;
+  width: 100%;
+  height: auto !important;
+  min-height: 48px !important;
+  align-items: center;
+  justify-content: space-between !important;
+  gap: 12px;
+  margin-top: 5px;
+  padding: 9px 11px !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--fg);
+  text-align: left;
+}
+.sprs-move-document:active { transform: scale(.99); }
+.sprs-move-document-name { min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
+.sprs-move-document-meta { flex: 0 0 auto; font-size: 11px; opacity: .65; }
+.sprs-move-empty { padding: 8px 10px; font-size: 12px; opacity: .55; }
+.sprs-move-confirm {
+  padding: 15px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg, transparent);
+  font-size: 14px;
+  line-height: 1.55;
+}
