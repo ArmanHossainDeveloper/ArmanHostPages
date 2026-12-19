@@ -3032,6 +3032,9 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
 }
 #appView.sprs-mode #sprsTab .sprs-more-menu {
   position:absolute; z-index:50; top:calc(100% + 5px); right:0; min-width:140px;
+  max-height:min(70vh, 480px); max-height:min(70dvh, 480px);
+  overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch; scrollbar-gutter:stable;
   padding:5px; border:1px solid var(--border,#e5e7eb); border-radius:9px;
   background:var(--card-bg,var(--card,#fff)); box-shadow:0 6px 20px rgba(0,0,0,.16);
 }
