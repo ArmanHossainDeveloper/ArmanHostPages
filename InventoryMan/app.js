@@ -4625,6 +4625,85 @@
     sprsRememberActiveDoc();
     sprsRender();
   });
+  sprsListen('sprsImportClipboardBtn', 'click', async function () {
+    sprsCloseMoreMenu();
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc) {
+      toast('Select or create an SPRS document first.', true);
+      return;
+    }
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      toast('Clipboard access is unavailable. Use a secure connection and allow clipboard access.', true);
+      return;
+    }
+
+    var clipboardText = '';
+    try {
+      clipboardText = await navigator.clipboard.readText();
+    } catch (error) {
+      toast('Could not read clipboard. Please allow clipboard access and try again.', true);
+      return;
+    }
+    if (!String(clipboardText || '').trim()) {
+      toast('Clipboard is empty.', true);
+      return;
+    }
+
+    // Preserve any edits currently visible in the SPRS editor before importing.
+    doc = sprsCollectEditor() || doc;
+    if (!Array.isArray(doc.lines)) doc.lines = [];
+
+    var imported = 0;
+    var missing = [];
+    var invalid = 0;
+    var importedBarcodes = Object.create(null);
+    String(clipboardText).replace(/^\uFEFF/, '').split(/\r?\n/).forEach(function (rawLine) {
+      if (!rawLine.trim()) return;
+      var columns = rawLine.split('\t');
+      if (columns.length < 5) { invalid++; return; }
+
+      var itemText = String(columns[0] || '').trim();
+      var skuMatch = itemText.match(/^(.+?)\s*-\s*/);
+      var skuCode = skuMatch ? skuMatch[1].trim() : itemText;
+      var qtyText = String(columns[1] || '').trim().replace(/,/g, '');
+      var priceText = String(columns[4] || '').trim().replace(/,/g, '');
+      var qty = Number(qtyText);
+      var price = Number(priceText);
+      if (!skuCode || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0) {
+        invalid++;
+        return;
+      }
+
+      var product = masterFind(skuCode);
+      var barcode = product && String(product[1] == null ? '' : product[1]).trim();
+      if (!barcode) {
+        missing.push(skuCode);
+        return;
+      }
+
+      var newLine = { barcode: barcode, qty: String(qty), price: String(price), dates: [] };
+      var existingIndex = doc.lines.findIndex(function (line) {
+        return String(line && line.barcode || '').trim().toLowerCase() === barcode.toLowerCase();
+      });
+      if (existingIndex >= 0) doc.lines.splice(existingIndex, 1);
+      doc.lines.unshift(newLine);
+      importedBarcodes[barcode] = true;
+      imported++;
+    });
+
+    if (imported) {
+      doc.updatedAt = new Date().toLocaleString();
+      saveSprsDocs();
+      Object.keys(importedBarcodes).forEach(sprsQueueBarcode);
+      sprsRender();
+    }
+
+    var message = imported + ' item' + (imported === 1 ? '' : 's') + ' imported.';
+    if (missing.length) message += ' SKU not found: ' + missing.join(', ') + '.';
+    if (invalid) message += ' ' + invalid + ' invalid row' + (invalid === 1 ? '' : 's') + ' skipped.';
+    toast(message, missing.length > 0 || invalid > 0);
+  });
+
   sprsListen('sprsEditDocNameBtn', 'click', function () {
     sprsCloseMoreMenu();
     var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
