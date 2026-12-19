@@ -4287,8 +4287,16 @@
         maximumFractionDigits: 2
       });
     }
+    var totalPcs = lines.reduce(function (total, line) {
+      var qtyRaw = String(line && line.qty != null ? line.qty : '').trim();
+      if (!qtyRaw) return total;
+      var qty = Number(qtyRaw);
+      return Number.isFinite(qty) && qty > 0 ? total + qty : total;
+    }, 0);
+    var pcsText = totalPcs.toLocaleString(undefined, { maximumFractionDigits: 4 });
     return '<div class="sprs-status-bar" role="status" aria-live="polite">' +
       '<span><strong>' + lines.length + '</strong> items</span>' +
+      '<span><strong>' + pcsText + '</strong> pcs</span>' +
       '<span>Before VAT: <strong>' + money(beforeVat) + '</strong></span>' +
       '<span>After VAT: <strong>' + money(afterVat) + '</strong></span>' +
       '</div>';
