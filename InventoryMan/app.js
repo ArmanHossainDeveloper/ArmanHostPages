@@ -4610,7 +4610,10 @@
   sprsListen('sprsCreateDocBtn', 'click', function () { sprsCloseMoreMenu(); sprsCreateDocument(); });
   sprsListen('sprsDocumentSelect', 'change', function () {
     if (sprsActiveDocId) { sprsCollectEditor(); saveSprsDocs(); }
-    sprsActiveDocId = this.value || null;
+    // HTML select values are always strings, while SPRS document IDs are numbers.
+    // Keep the active ID numeric so strict document lookups continue to match.
+    var selectedId = Number(this.value);
+    sprsActiveDocId = this.value && Number.isInteger(selectedId) ? selectedId : null;
     sprsRememberActiveDoc();
     sprsRender();
   });
