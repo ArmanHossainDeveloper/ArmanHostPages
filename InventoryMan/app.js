@@ -4393,7 +4393,11 @@
     sprsRenderEditor();
   }
   function sprsCreateDocument() {
-    var name = sprsTypeLabel(sprsType) + ' ' + new Date().toLocaleDateString();
+    var now = new Date();
+    var dd = String(now.getDate()).padStart(2, '0');
+    var mm = String(now.getMonth() + 1).padStart(2, '0');
+    var yyyy = now.getFullYear();
+    var name = sprsTypeLabel(sprsType) + ' ' + dd + '-' + mm + '-' + yyyy;
     var used = {};
     sprsDocs.forEach(function (d) { used[Number(d.id)] = true; });
     var nextId = 1;
@@ -4898,7 +4902,7 @@
       rows.push([
         index + 1,
         info ? info.sku : '',
-        line.barcode || '',
+        (line.barcode == null ? '' : "'" + String(line.barcode)),
         info ? info.details : '',
         line.price == null ? '' : line.price,
         line.qty == null ? '' : line.qty,
@@ -5186,21 +5190,12 @@
       Object.keys(sprsCheckedItems).forEach(function (key) {
         if (key.indexOf(String(doc.id) + ':') === 0) delete sprsCheckedItems[key];
       });
-      if (doc.lines.length) {
-        doc.updatedAt = new Date().toLocaleString();
-        sprsActiveDocId = doc.id;
-        saveSprsDocs();
-        sprsQueueDocumentIndex();
-        sprsRender();
-      } else {
-        sprsDocs = sprsDocs.filter(function (item) { return item.id !== doc.id; });
-        sprsActiveDocId = null;
-        sprsRememberActiveDoc();
-        sprsRestoreActiveDoc();
-        saveSprsDocs();
-        sprsQueueDocumentIndex();
-        sprsRender();
-      }
+      // Keep the SPRS document even when the selected submission removes its last item.
+      doc.updatedAt = new Date().toLocaleString();
+      sprsActiveDocId = doc.id;
+      saveSprsDocs();
+      sprsQueueDocumentIndex();
+      sprsRender();
     } else {
       var submittedDocId = sprsActiveDocId;
       sprsDocs = sprsDocs.filter(function (item) { return item.id !== submittedDocId; });
