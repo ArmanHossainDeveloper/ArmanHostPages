@@ -4712,12 +4712,13 @@
 
       // Supported clipboard layouts:
       // 1) Existing spreadsheet export: SKU - description, qty, ..., price (tab-separated).
-      // 2) Compact list: barcode + qty, separated by one or more spaces or tabs.
+      // 2) Compact list: barcode + qty, or 7-digit SKU + qty (space/tab separated).
       var columns = rawLine.split('\t');
       var skuCode = '';
       var qtyText = '';
-      var priceText = '0';
-      var isCompactBarcodeRow = false;
+      var priceText = '';
+      var hasPrice = false;
+      var isCompactRow = false;
 
       if (columns.length >= 5) {
         var itemText = String(columns[0] || '').trim();
@@ -4725,13 +4726,14 @@
         skuCode = skuMatch ? skuMatch[1].trim() : itemText;
         qtyText = String(columns[1] || '').trim().replace(/,/g, '');
         priceText = String(columns[4] || '').trim().replace(/,/g, '');
+        hasPrice = true;
       } else {
-        // Whitespace splitting supports both "barcode qty" and "barcode<TAB>qty".
+        // Whitespace splitting supports spaces and tabs for both compact formats.
         var compactColumns = rawLine.trim().split(/[\t ]+/);
         if (compactColumns.length === 2) {
           skuCode = compactColumns[0].trim();
           qtyText = compactColumns[1].trim().replace(/,/g, '');
-          isCompactBarcodeRow = true;
+          isCompactRow = true;
         } else {
           invalid++;
           return;
@@ -4739,22 +4741,34 @@
       }
 
       var qty = Number(qtyText);
-      var price = Number(priceText);
-      if (!skuCode || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0) {
+      var price = hasPrice ? Number(priceText) : null;
+      if (!skuCode || !Number.isFinite(qty) || qty <= 0 ||
+          (hasPrice && (!Number.isFinite(price) || price < 0))) {
         invalid++;
         return;
       }
 
       var product = masterFind(skuCode);
-      var barcode = isCompactBarcodeRow
-        ? (product ? String(product[1] == null ? '' : product[1]).trim() : skuCode)
-        : (product && String(product[1] == null ? '' : product[1]).trim());
+      var barcode = '';
+      if (isCompactRow && /^\d{7}$/.test(skuCode)) {
+        // A 7-digit compact code is a SKU and must resolve through the master catalog.
+        barcode = product ? String(product[1] == null ? '' : product[1]).trim() : '';
+      } else if (isCompactRow) {
+        // Other compact codes are barcodes; normalize to the catalog barcode when found.
+        barcode = product
+          ? String(product[1] == null ? '' : product[1]).trim()
+          : skuCode;
+      } else {
+        barcode = product && String(product[1] == null ? '' : product[1]).trim();
+      }
       if (!barcode) {
         missing.push(skuCode);
         return;
       }
 
-      var newLine = { barcode: barcode, qty: String(qty), price: String(price), dates: [] };
+      var newLine = { barcode: barcode, qty: String(qty), dates: [] };
+      if (hasPrice) newLine.price = String(price);
+
       var existingIndex = doc.lines.findIndex(function (line) {
         return String(line && line.barcode || '').trim().toLowerCase() === barcode.toLowerCase();
       });
