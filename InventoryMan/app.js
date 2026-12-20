@@ -4096,6 +4096,8 @@
   var sprsSubtabsVisible = true;
   // Barcode entry controls can be hidden temporarily to maximize document workspace.
   var sprsBarcodeToolsVisible = true;
+  // Generated barcode rows are an optional, session-only display mode.
+  var sprsRenderBarcodeVisible = false;
   var sprsActiveDocId = null;
   var sprsActiveDocsByType = load('inv_sprs_active_docs_v1', {});
   if (!sprsActiveDocsByType || typeof sprsActiveDocsByType !== 'object' || Array.isArray(sprsActiveDocsByType)) sprsActiveDocsByType = {};
@@ -4373,6 +4375,7 @@
         var isChecked = !!sprsCheckedItems[checkKey];
         return '<article class="store-item-card expanded sprs-item-card' + (isChecked ? ' sprs-item-checked' : '') + '" data-sprs-edit-line="' + i + '" data-sprs-check-key="' + esc(checkKey) + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
           '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '<input class="sprs-item-check" type="checkbox" aria-label="Mark item checked"' + (isChecked ? ' checked' : '') + '></div>' +
+          (sprsRenderBarcodeVisible ? '<div class="store-card-row sprs-generated-barcode-row">' + code128SvgMarkup(code, 'sprs-generated-barcode-svg') + '</div>' : '') +
           '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(info ? info.sku : '', info ? info.details : '')) + '</div>' +
           '<div class="store-card-row store-card-row-3">' + esc(joinWithDash(vendorCode, vendorText)) + '</div>' +
           '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
@@ -4382,6 +4385,7 @@
           '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong><strong> pcs</strong>' +
           (dateText ? '<span> - ' + esc(dateText) + '</span>' : '') +
           '</div>' +
+          (sprsRenderBarcodeVisible ? '<div class="store-card-row sprs-generated-qty-barcode-row">' + code128SvgMarkup(String(line.qty == null ? '' : line.qty).trim().padStart(4, '0'), 'sprs-generated-barcode-svg') + '</div>' : '') +
           '</article>';
       }).join('') : '<div class="sprs-editor-empty"></div>') + '</div>' + sprsSummaryMarkup(lines);  }
   function sprsRender() {
@@ -4639,6 +4643,13 @@
     sprsCloseMoreMenu();
   });
   sprsUpdateBarcodeToolsVisibility();
+
+  sprsListen('sprsRenderBarcodeBtn', 'click', function () {
+    sprsRenderBarcodeVisible = !sprsRenderBarcodeVisible;
+    this.setAttribute('aria-checked', String(sprsRenderBarcodeVisible));
+    sprsRenderEditor();
+    sprsCloseMoreMenu();
+  });
 
   // Keep optional SPRS controls from aborting the entire application when an older HTML shell is cached/deployed.
   function sprsListen(id, eventName, handler) {

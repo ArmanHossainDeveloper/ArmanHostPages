@@ -3299,3 +3299,33 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
 #sprsEntryModal .sprs-store-existing-date-modal {
   margin-top: 7px;
 }
+
+
+/* SPRS generated barcodes use the Edit UI barcode box dimensions, without text. */
+#appView.sprs-mode #sprsTab .sprs-generated-barcode-row,
+#appView.sprs-mode #sprsTab .sprs-generated-qty-barcode-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 92px;
+  min-height: 92px;
+  max-height: 92px;
+  padding: 6px 8px 4px;
+  border: none;
+  border-radius: 8px;
+  background: #fff;
+  overflow: hidden;
+}
+#appView.sprs-mode #sprsTab .sprs-generated-barcode-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  flex: 1 1 auto;
+}
