@@ -4996,89 +4996,174 @@
       return;
     }
 
+    var isReturnSubmission = sprsType === 'vendorReturn';
     var confirmText = selectedOnly
-      ? 'Submit ' + linesToSubmit.length + ' selected item(s) to My Store? For each selected item, valid expiry dates will be added to its barcode; existing dates will be kept and duplicate dates skipped. Items without dates or with invalid dates will be skipped. Only the selected items will be removed from this SPRS document; ' + (doc.lines.length - linesToSubmit.length) + ' unselected item(s) will remain.'
-      : 'Submit all ' + linesToSubmit.length + ' item(s) in this SPRS document to My Store? Valid expiry dates will be added to their barcodes; existing dates will be kept and duplicate dates skipped. Items without dates or with invalid dates will be skipped. After submission, this SPRS document will be deleted.';
+      ? (isReturnSubmission
+          ? 'Submit ' + linesToSubmit.length + ' selected return item(s)? Their quantities will be deducted from Expired quantities, oldest expiry dates first. Quantities will not go below zero. Only selected items will be removed; ' + (doc.lines.length - linesToSubmit.length) + ' unselected item(s) will remain.'
+          : 'Submit ' + linesToSubmit.length + ' selected item(s) to My Store? For each selected item, valid expiry dates will be added to its barcode; existing dates will be kept and duplicate dates skipped. Items without dates or with invalid dates will be skipped. Only the selected items will be removed from this SPRS document; ' + (doc.lines.length - linesToSubmit.length) + ' unselected item(s) will remain.')
+      : (isReturnSubmission
+          ? 'Submit all ' + linesToSubmit.length + ' return item(s)? Their quantities will be deducted from Expired quantities, oldest expiry dates first. Quantities will not go below zero. This SPRS document will be deleted.'
+          : 'Submit all ' + linesToSubmit.length + ' item(s) in this SPRS document to My Store? Valid expiry dates will be added to their barcodes; existing dates will be kept and duplicate dates skipped. Items without dates or with invalid dates will be skipped. After submission, this SPRS document will be deleted.');
     if (!confirm(confirmText)) return;
 
     var updates = [];
     var skippedNoDate = 0;
     var skippedInvalid = 0;
     var addedBarcodes = 0;
+    var returnedQty = 0;
+    var unmatchedBarcodes = 0;
 
-    linesToSubmit.forEach(function (line) {
-      var barcode = String(line && line.barcode || '').trim();
-      if (!barcode) return;
-
-      var rawDates = Array.isArray(line && line.dates) ? line.dates : [];
-      if (!rawDates.length) {
-        skippedNoDate++;
-        return;
-      }
-
-      var validDates = [];
-      rawDates.forEach(function (isoDate) {
-        var parts = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-        if (!parts) { skippedInvalid++; return; }
-        var date = parts[3] + '-' + parts[2] + '-' + parts[1];
-        if (validDates.indexOf(date) === -1) validDates.push(date);
-      });
-      if (!validDates.length) return;
-
-      var storeRow = findStoreRowByBarcode(barcode);
-      if (!storeRow) {
-        storeRow = {
-          b: barcode, p: '', n: '', x: '', sb: null,
-          _serverBarcode: null, expiredQty: {}, editing: false
-        };
+    if (isReturnSubmission) {
+      // Aggregate per store row so multiple lines for the same barcode are applied together.
+      var returnUpdatesById = Object.create(null);
+      linesToSubmit.forEach(function (line) {
+        var barcode = String(line && line.barcode || '').trim();
+        var qty = Number(line && line.qty);
+        if (!barcode || !Number.isInteger(qty) || qty <= 0) {
+          skippedInvalid++;
+          return;
+        }
+        var storeRow = findStoreRowByBarcode(barcode);
+        if (!storeRow) {
+          unmatchedBarcodes++;
+          return;
+        }
         ensureLocalRowId(storeRow);
-        S.rows.unshift(storeRow);
-        searchRowsRef = null;
-        storeViewDirty = true;
-        storeHeightPrefixCache = null;
-        addedBarcodes++;
-        if (storeAppliedOrderIds) {
-          var newKey = storeRowKey(storeRow, 0);
-          storeAppliedOrderIds = [newKey].concat(storeAppliedOrderIds.filter(function (id) {
-            return id !== newKey;
-          }));
+        var key = storeRow._localId;
+        if (!returnUpdatesById[key]) {
+          returnUpdatesById[key] = {
+            row: storeRow,
+            qtyByDate: parseExpiredQty(storeRow.expiredQty)
+          };
         }
-      }
+        returnUpdatesById[key].remainingToDeduct =
+          (returnUpdatesById[key].remainingToDeduct || 0) + qty;
+        returnedQty += qty;
+      });
 
-      var existingDates = String(storeRow.x || '').split(',').map(function (value) {
-        return value.trim();
-      }).filter(Boolean);
-      var mergedDates = existingDates.slice();
-      validDates.forEach(function (date) {
-        if (mergedDates.indexOf(date) === -1) mergedDates.push(date);
+      Object.keys(returnUpdatesById).forEach(function (key) {
+        var update = returnUpdatesById[key];
+        var dateKeys = Object.keys(update.qtyByDate).sort(function (a, b) {
+          function dateValue(label) {
+            var parsed = parseExpiryDates(label);
+            return parsed.length ? parsed[0].date.getTime() : Number.MAX_SAFE_INTEGER;
+          }
+          return dateValue(a) - dateValue(b) || String(a).localeCompare(String(b));
+        });
+        var remaining = update.remainingToDeduct;
+        dateKeys.forEach(function (date) {
+          if (remaining <= 0) return;
+          var available = Number(update.qtyByDate[date]) || 0;
+          if (!Number.isFinite(available) || available <= 0) {
+            delete update.qtyByDate[date];
+            return;
+          }
+          var deduction = Math.min(available, remaining);
+          var nextQty = available - deduction;
+          remaining -= deduction;
+          if (nextQty > 0) update.qtyByDate[date] = nextQty;
+          else delete update.qtyByDate[date];
+        });
+        update.row.expiredQty = update.qtyByDate;
+        updates.push({ row: update.row, barcode: String(update.row.b || '').trim(), expiredQty: update.qtyByDate });
       });
-      updates.push({ row: storeRow, barcode: barcode, expiry: mergedDates.join(', ') });
-    });
 
-    updates.forEach(function (update) {
-      var row = update.row;
-      ensureLocalRowId(row);
-      if (row._serverBarcode === undefined) row._serverBarcode = row.sb || null;
-      row.x = update.expiry;
-      syncQueue = syncQueue.filter(function (item) {
-        return !(item.localId === row._localId && item.status === 'failed');
+      updates.forEach(function (update) {
+        var row = update.row;
+        ensureLocalRowId(row);
+        if (row._serverBarcode === undefined) row._serverBarcode = row.sb || null;
+        syncQueue = syncQueue.filter(function (item) {
+          return !(item.localId === row._localId && item.type === 'expiryState' && item.status === 'failed');
+        });
+        var hasActiveRowItem = syncQueue.some(function (item) {
+          return item.localId === row._localId && item.status !== 'failed';
+        });
+        enqueueSyncItem({
+          type: 'expiryState',
+          localId: row._localId,
+          oldBarcode: row._serverBarcode || row.sb || row.b || null,
+          useCurrentServerBarcode: hasActiveRowItem,
+          payload: {
+            expiryDates: row.x || '',
+            expiredQty: JSON.stringify(row.expiredQty)
+          }
+        });
       });
-      var hasActiveRowItem = syncQueue.some(function (item) {
-        return item.localId === row._localId && item.status !== 'failed';
-      });
-      enqueueSyncItem({
-        type: 'upsert',
-        localId: row._localId,
-        oldBarcode: row._serverBarcode || null,
-        useCurrentServerBarcode: hasActiveRowItem,
-        payload: {
-          barcode: String(row.b || '').trim(),
-          price: row.p || '',
-          notes: row.n || '',
-          expiryDates: row.x
+    } else {
+      linesToSubmit.forEach(function (line) {
+        var barcode = String(line && line.barcode || '').trim();
+        if (!barcode) return;
+
+        var rawDates = Array.isArray(line && line.dates) ? line.dates : [];
+        if (!rawDates.length) {
+          skippedNoDate++;
+          return;
         }
+
+        var validDates = [];
+        rawDates.forEach(function (isoDate) {
+          var parts = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+          if (!parts) { skippedInvalid++; return; }
+          var date = parts[3] + '-' + parts[2] + '-' + parts[1];
+          if (validDates.indexOf(date) === -1) validDates.push(date);
+        });
+        if (!validDates.length) return;
+
+        var storeRow = findStoreRowByBarcode(barcode);
+        if (!storeRow) {
+          storeRow = {
+            b: barcode, p: '', n: '', x: '', sb: null,
+            _serverBarcode: null, expiredQty: {}, editing: false
+          };
+          ensureLocalRowId(storeRow);
+          S.rows.unshift(storeRow);
+          searchRowsRef = null;
+          storeViewDirty = true;
+          storeHeightPrefixCache = null;
+          addedBarcodes++;
+          if (storeAppliedOrderIds) {
+            var newKey = storeRowKey(storeRow, 0);
+            storeAppliedOrderIds = [newKey].concat(storeAppliedOrderIds.filter(function (id) {
+              return id !== newKey;
+            }));
+          }
+        }
+
+        var existingDates = String(storeRow.x || '').split(',').map(function (value) {
+          return value.trim();
+        }).filter(Boolean);
+        var mergedDates = existingDates.slice();
+        validDates.forEach(function (date) {
+          if (mergedDates.indexOf(date) === -1) mergedDates.push(date);
+        });
+        updates.push({ row: storeRow, barcode: barcode, expiry: mergedDates.join(', ') });
       });
-    });
+
+      updates.forEach(function (update) {
+        var row = update.row;
+        ensureLocalRowId(row);
+        if (row._serverBarcode === undefined) row._serverBarcode = row.sb || null;
+        row.x = update.expiry;
+        syncQueue = syncQueue.filter(function (item) {
+          return !(item.localId === row._localId && item.status === 'failed');
+        });
+        var hasActiveRowItem = syncQueue.some(function (item) {
+          return item.localId === row._localId && item.status !== 'failed';
+        });
+        enqueueSyncItem({
+          type: 'upsert',
+          localId: row._localId,
+          oldBarcode: row._serverBarcode || null,
+          useCurrentServerBarcode: hasActiveRowItem,
+          payload: {
+            barcode: String(row.b || '').trim(),
+            price: row.p || '',
+            notes: row.n || '',
+            expiryDates: row.x
+          }
+        });
+      });
+    }
 
     persist();
     if (selectedOnly) {
@@ -5117,14 +5202,20 @@
     }
     updates.forEach(function (update) { sprsQueueBarcode(update.barcode); });
     render();
+    renderExpiry();
 
     var summary = selectedOnly
-      ? linesToSubmit.length + ' selected item(s) submitted; selected items removed from the SPRS document.'
-      : 'SPRS document submitted and deleted.';
+      ? linesToSubmit.length + (isReturnSubmission ? ' selected return item(s) processed; selected items removed from the SPRS document.' : ' selected item(s) submitted; selected items removed from the SPRS document.')
+      : (isReturnSubmission ? 'SPRS return document processed and deleted.' : 'SPRS document submitted and deleted.');
     summary += ' ' + updates.length + ' barcode(s) processed.';
-    if (addedBarcodes) summary += ' ' + addedBarcodes + ' new barcode(s) added.';
+    if (isReturnSubmission) {
+      summary += ' Requested return quantity: ' + returnedQty + '.';
+      if (unmatchedBarcodes) summary += ' ' + unmatchedBarcodes + ' barcode(s) not found in My Store.';
+    } else if (addedBarcodes) {
+      summary += ' ' + addedBarcodes + ' new barcode(s) added.';
+    }
     if (skippedNoDate) summary += ' ' + skippedNoDate + ' item(s) without dates skipped.';
-    if (skippedInvalid) summary += ' ' + skippedInvalid + ' invalid date(s) skipped.';
+    if (skippedInvalid) summary += ' ' + skippedInvalid + ' invalid item/date(s) skipped.';
     toast(summary);
   });
 
