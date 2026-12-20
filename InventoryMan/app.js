@@ -4709,14 +4709,35 @@
     var importedBarcodes = Object.create(null);
     String(clipboardText).replace(/^\uFEFF/, '').split(/\r?\n/).forEach(function (rawLine) {
       if (!rawLine.trim()) return;
-      var columns = rawLine.split('\t');
-      if (columns.length < 5) { invalid++; return; }
 
-      var itemText = String(columns[0] || '').trim();
-      var skuMatch = itemText.match(/^(.+?)\s*-\s*/);
-      var skuCode = skuMatch ? skuMatch[1].trim() : itemText;
-      var qtyText = String(columns[1] || '').trim().replace(/,/g, '');
-      var priceText = String(columns[4] || '').trim().replace(/,/g, '');
+      // Supported clipboard layouts:
+      // 1) Existing spreadsheet export: SKU - description, qty, ..., price (tab-separated).
+      // 2) Compact list: barcode + qty, separated by one or more spaces or tabs.
+      var columns = rawLine.split('\t');
+      var skuCode = '';
+      var qtyText = '';
+      var priceText = '0';
+      var isCompactBarcodeRow = false;
+
+      if (columns.length >= 5) {
+        var itemText = String(columns[0] || '').trim();
+        var skuMatch = itemText.match(/^(.+?)\s*-\s*/);
+        skuCode = skuMatch ? skuMatch[1].trim() : itemText;
+        qtyText = String(columns[1] || '').trim().replace(/,/g, '');
+        priceText = String(columns[4] || '').trim().replace(/,/g, '');
+      } else {
+        // Whitespace splitting supports both "barcode qty" and "barcode<TAB>qty".
+        var compactColumns = rawLine.trim().split(/[\t ]+/);
+        if (compactColumns.length === 2) {
+          skuCode = compactColumns[0].trim();
+          qtyText = compactColumns[1].trim().replace(/,/g, '');
+          isCompactBarcodeRow = true;
+        } else {
+          invalid++;
+          return;
+        }
+      }
+
       var qty = Number(qtyText);
       var price = Number(priceText);
       if (!skuCode || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(price) || price < 0) {
@@ -4725,7 +4746,9 @@
       }
 
       var product = masterFind(skuCode);
-      var barcode = product && String(product[1] == null ? '' : product[1]).trim();
+      var barcode = isCompactBarcodeRow
+        ? (product ? String(product[1] == null ? '' : product[1]).trim() : skuCode)
+        : (product && String(product[1] == null ? '' : product[1]).trim());
       if (!barcode) {
         missing.push(skuCode);
         return;
