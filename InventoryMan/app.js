@@ -4262,6 +4262,27 @@
     }));
     if (moveButton) moveButton.disabled = !sprsActiveDocId || !hasSelectedItems;
   }
+  // Read the existing expiry date(s) from My Store without changing store data.
+  function sprsStoreExistingDate(barcode) {
+    var target = String(barcode || '').trim().toLowerCase();
+    if (!target) return '';
+    var storeRow = S.rows.find(function (row) {
+      return String(row && row.b || '').trim().toLowerCase() === target;
+    });
+    return storeRow ? formatExpiryList(storeRow.x) : '';
+  }
+
+  // Return the total quantity previously moved into Expiry Monitoring's
+  // EXPIRED subtab for this barcode. This is read-only SPRS display data.
+  function sprsStoreExpiredQty(barcode) {
+    var target = String(barcode || '').trim().toLowerCase();
+    if (!target) return 0;
+    var storeRow = S.rows.find(function (row) {
+      return String(row && row.b || '').trim().toLowerCase() === target;
+    });
+    return storeRow ? expiredQtyTotal(storeRow.expiredQty) : 0;
+  }
+
   function sprsSummaryMarkup(lines) {
     lines = Array.isArray(lines) ? lines : [];
     var beforeVat = 0;
@@ -4331,6 +4352,8 @@
         var returnabilityDetails = returnabilityName(code);
         var lineDates = Array.isArray(line.dates) ? line.dates : [];
         var dateText = lineDates.map(function (d) { return String(d).split('-').reverse().join('-'); }).join(', ');
+        var storeExistingDate = sprsStoreExistingDate(code);
+        var storeExpiredQty = sprsStoreExpiredQty(code);
         var rawPrice = line.price == null ? '' : String(line.price).trim();
         var hasPrice = rawPrice !== '';
         var displayedPrice = rawPrice;
@@ -4353,7 +4376,12 @@
           '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(info ? info.sku : '', info ? info.details : '')) + '</div>' +
           '<div class="store-card-row store-card-row-3">' + esc(joinWithDash(vendorCode, vendorText)) + '</div>' +
           '<div class="store-card-row store-card-row-4">' + esc(joinWithDash(categoryDetails, returnabilityDetails)) + '</div>' +
-          '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong><strong> pcs</strong>' + (dateText ? '<span> - ' + esc(dateText) + '</span>' : '') + '</div>' +
+          (sprsType === 'vendorReturn'
+            ? '<div class="store-card-row sprs-store-existing-date">Expired: ' + esc(storeExpiredQty) + ' pcs</div>'
+            : (storeExistingDate ? '<div class="store-card-row sprs-store-existing-date">' + esc(storeExistingDate) + '</div>' : '')) +
+          '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong><strong> pcs</strong>' +
+          (dateText ? '<span> - ' + esc(dateText) + '</span>' : '') +
+          '</div>' +
           '</article>';
       }).join('') : '<div class="sprs-editor-empty"></div>') + '</div>' + sprsSummaryMarkup(lines);  }
   function sprsRender() {
@@ -4458,6 +4486,18 @@
     $('sprsEntryDate').value = '';
     $('sprsEntryDateLabel').textContent = 'Add date';
     renderSprsEntryDateChip();
+    var storeDateEl = $('sprsEntryStoreExistingDate');
+    if (storeDateEl) {
+      var storeExistingDate = sprsStoreExistingDate(sprsPendingBarcode);
+      var storeExpiredQty = sprsStoreExpiredQty(sprsPendingBarcode);
+      if (sprsType === 'vendorReturn') {
+        storeDateEl.textContent = 'Expired: ' + storeExpiredQty + ' pcs';
+        storeDateEl.classList.remove('hidden');
+      } else {
+        storeDateEl.textContent = storeExistingDate ? 'Store date: ' + storeExistingDate : '';
+        storeDateEl.classList.toggle('hidden', !storeExistingDate);
+      }
+    }
     var modal = $('sprsEntryModal');
     modal.classList.remove('hidden');
     modal.setAttribute('aria-hidden', 'false');
@@ -5299,14 +5339,11 @@
       Object.keys(sprsCheckedItems).forEach(function (key) {
         if (key.indexOf(String(doc.id) + ':') === 0) delete sprsCheckedItems[key];
       });
-      if (!doc.lines.length) {
-        sprsDocs = sprsDocs.filter(function (d) { return d.id !== doc.id; });
-        sprsActiveDocId = null;
-        sprsRememberActiveDoc();
-        sprsRestoreActiveDoc();
-      } else {
-        doc.updatedAt = new Date().toLocaleString();
-      }
+      // Deleting selected items must never delete the document itself.
+      // Empty documents remain available until the user explicitly deletes the document.
+      doc.updatedAt = new Date().toLocaleString();
+      sprsActiveDocId = doc.id;
+      sprsRememberActiveDoc();
       saveSprsDocs();
       sprsQueueDocumentIndex();
       sprsRender();

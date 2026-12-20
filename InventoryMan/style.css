@@ -3286,3 +3286,16 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
   font-size: 14px;
   line-height: 1.55;
 }
+
+
+/* Existing My Store expiry date shown separately from SPRS-entered dates. */
+#appView.sprs-mode #sprsTab .sprs-item-card .sprs-store-existing-date,
+#sprsEntryModal .sprs-store-existing-date-modal {
+  color: #8a8f98;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+#sprsEntryModal .sprs-store-existing-date-modal {
+  margin-top: 7px;
+}
