@@ -5043,27 +5043,38 @@
 
       Object.keys(returnUpdatesById).forEach(function (key) {
         var update = returnUpdatesById[key];
-        var dateKeys = Object.keys(update.qtyByDate).sort(function (a, b) {
-          function dateValue(label) {
-            var parsed = parseExpiryDates(label);
-            return parsed.length ? parsed[0].date.getTime() : Number.MAX_SAFE_INTEGER;
+        // Sort every expiry bucket from oldest to newest, then carry any
+        // remaining return quantity into the next bucket after one reaches zero.
+        function expirySortValue(label) {
+          var text = String(label || '').trim();
+          var match = text.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+          if (match) {
+            return new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1])).getTime();
           }
-          return dateValue(a) - dateValue(b) || String(a).localeCompare(String(b));
+          match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+          if (match) {
+            return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
+          }
+          var parsed = parseExpiryDates(text);
+          return parsed.length ? parsed[0].date.getTime() : Number.MAX_SAFE_INTEGER;
+        }
+        var dateKeys = Object.keys(update.qtyByDate).sort(function (a, b) {
+          return expirySortValue(a) - expirySortValue(b) || String(a).localeCompare(String(b));
         });
         var remaining = update.remainingToDeduct;
-        dateKeys.forEach(function (date) {
-          if (remaining <= 0) return;
-          var available = Number(update.qtyByDate[date]) || 0;
+        for (var dateIndex = 0; dateIndex < dateKeys.length && remaining > 0; dateIndex++) {
+          var date = dateKeys[dateIndex];
+          var available = Number(update.qtyByDate[date]);
           if (!Number.isFinite(available) || available <= 0) {
             delete update.qtyByDate[date];
-            return;
+            continue;
           }
           var deduction = Math.min(available, remaining);
           var nextQty = available - deduction;
           remaining -= deduction;
           if (nextQty > 0) update.qtyByDate[date] = nextQty;
           else delete update.qtyByDate[date];
-        });
+        }
         update.row.expiredQty = update.qtyByDate;
         updates.push({ row: update.row, barcode: String(update.row.b || '').trim(), expiredQty: update.qtyByDate });
       });
