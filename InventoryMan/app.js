@@ -13,6 +13,36 @@
     return document.getElementById(id);
   };
 
+  // Detect the Android WebView download bridge once when this page loads.
+  // Expose the flag globally so other page scripts can inspect it if needed.
+  window.ANDROID_DOWNLOAD_AVAILABLE = !!(
+    window.Android && typeof window.Android.download === 'function'
+  );
+
+  // Route text downloads through the Android bridge in WebView, and use the
+  // normal Blob download path in browsers such as Chrome.
+  function downloadTextFile(filename, content, mimeType) {
+    if (window.ANDROID_DOWNLOAD_AVAILABLE) {
+      try {
+        window.Android.download(filename, String(content));
+        return true;
+      } catch (err) {
+        // If the bridge is present but fails, retain the browser fallback.
+      }
+    }
+
+    var blob = new Blob([content], { type: mimeType });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    return true;
+  }
+
   function emptyMaster() {
     return { vendors: {}, categories: {}, returnability: {}, products: [] };
   }
@@ -3528,16 +3558,9 @@
   function downloadInventoryBackup() {
     try {
       var payload = backupPayload();
-      var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      var url = URL.createObjectURL(blob);
-      var link = document.createElement('a');
       var stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      link.href = url;
-      link.download = 'InventoryMan-backup-' + stamp + '.json';
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      var filename = 'InventoryMan-backup-' + stamp + '.json';
+      downloadTextFile(filename, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8;');
 
     } catch (err) {
       toast('Could not create the backup file.', true);
@@ -4961,16 +4984,9 @@
     var csv = rows.map(function (row) {
       return row.map(sprsCsvCell).join(',');
     }).join('\r\n');
-    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    var url = URL.createObjectURL(blob);
-    var link = document.createElement('a');
     var safeName = String(doc.name || 'SPRS document').replace(/[\\\\/:*?"<>|]+/g, '_').trim();
-    link.href = url;
-    link.download = (safeName || 'SPRS document') + '.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    var filename = (safeName || 'SPRS document') + '.csv';
+    downloadTextFile(filename, csv, 'text/csv;charset=utf-8;');
   }
   sprsListen('sprsDownloadCsvBtn', 'click', function () {
     sprsCloseMoreMenu();
