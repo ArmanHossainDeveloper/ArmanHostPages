@@ -3558,13 +3558,21 @@
   function downloadInventoryBackup() {
     try {
       var payload = backupPayload();
-      var stamp = new Date().toISOString().replace(/[:.]/g, '-');
-      var filename = 'InventoryMan-backup-' + stamp + '.json';
-      downloadTextFile(filename, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8;');
 
+      var filename = 'InventoryMan backup ' + getDateStamp() + '.json';
+      downloadTextFile(filename, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8;');
     } catch (err) {
       toast('Could not create the backup file.', true);
     }
+  }
+  function getDateStamp() {
+    const date = new Date();
+    const day = String(date.getDate()).padStart(2, '0');
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const year = date.getFullYear();
+
+    const formattedDate = `${day}-${month}-${year}`;
+    return formattedDate;
   }
 
   function validateBackupPayload(data) {
@@ -5436,7 +5444,52 @@
       return;
     }
 
-    destinationDoc.lines = (Array.isArray(destinationDoc.lines) ? destinationDoc.lines : []).concat(movingLines);
+    // Merge moved items into an existing destination item when their barcodes
+    // match (case-insensitive). Quantities are added and expiry dates are
+    // combined without duplicates; destination price is retained unless blank.
+    var destinationLines = Array.isArray(destinationDoc.lines) ? destinationDoc.lines : [];
+    var destinationByBarcode = Object.create(null);
+    destinationLines.forEach(function (line) {
+      var barcode = String(line && line.barcode || '').trim().toLowerCase();
+      if (barcode && !destinationByBarcode[barcode]) destinationByBarcode[barcode] = line;
+    });
+
+    var mergedCount = 0;
+    var addedCount = 0;
+    movingLines.forEach(function (movingLine) {
+      var barcode = String(movingLine && movingLine.barcode || '').trim().toLowerCase();
+      var existingLine = barcode ? destinationByBarcode[barcode] : null;
+      if (!existingLine) {
+        destinationLines.push(movingLine);
+        if (barcode) destinationByBarcode[barcode] = movingLine;
+        addedCount++;
+        return;
+      }
+
+      var existingQty = Number(existingLine.qty != null ? existingLine.qty : existingLine.quantity);
+      var movingQty = Number(movingLine.qty != null ? movingLine.qty : movingLine.quantity);
+      if (isFinite(existingQty) && isFinite(movingQty)) {
+        var combinedQty = existingQty + movingQty;
+        if (existingLine.qty != null || movingLine.qty != null) existingLine.qty = String(combinedQty);
+        else existingLine.quantity = String(combinedQty);
+      } else if (!String(existingLine.qty != null ? existingLine.qty : existingLine.quantity || '').trim()) {
+        var incomingQty = movingLine.qty != null ? movingLine.qty : movingLine.quantity;
+        if (incomingQty != null) existingLine.qty = incomingQty;
+      }
+
+      var combinedDates = (Array.isArray(existingLine.dates) ? existingLine.dates : [])
+        .concat(Array.isArray(movingLine.dates) ? movingLine.dates : []);
+      existingLine.dates = combinedDates.filter(function (date, index, all) {
+        return date && all.indexOf(date) === index;
+      });
+      if ((existingLine.price == null || String(existingLine.price).trim() === '') &&
+          movingLine.price != null) {
+        existingLine.price = movingLine.price;
+      }
+      mergedCount++;
+    });
+
+    destinationDoc.lines = destinationLines;
     sourceDoc.lines = sourceDoc.lines.filter(function (_, index) { return !selectedSet[index]; });
     Object.keys(sprsCheckedItems).forEach(function (key) {
       if (key.indexOf(String(sourceDoc.id) + ':') === 0) delete sprsCheckedItems[key];
@@ -5461,7 +5514,8 @@
     }
     sprsCloseMoveModal();
     sprsRender();
-    toast(movingLines.length + ' item(s) moved to "' + destinationName + '".');
+    toast(movingLines.length + ' item(s) moved to "' + destinationName + '" (' +
+      addedCount + ' added, ' + mergedCount + ' merged).');
   });
 
   sprsListen('sprsMoveModal', 'click', function (e) {
