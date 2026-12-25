@@ -29,6 +29,7 @@
           <div class="tab-list">
             <button class="tab active" data-tab="searchTab">Search</button>
             <button class="tab" data-tab="priceTab">Price Check</button>
+            <button class="tab" data-tab="stickerPrintingTab">Sticker Printing</button>
             <button class="tab" data-tab="expirySubmissionTab" style="display:none;">Expiry Submission</button>
             <button class="tab" data-tab="expiryTab">Expiry Monitoring</button>
             <button class="tab" data-tab="inventoryTab">My Store</button>
@@ -216,6 +217,35 @@
               </div>
               <div id="priceCheckList" class="price-check-list"></div>
               <div id="priceCheckEmpty" class="expiry-empty hidden">No store items match these filters.</div>
+            </section>
+          </section>
+
+          <!-- STICKER PRINTING -->
+          <section id="stickerPrintingTab" class="tab-content">
+            <section class="card sticker-print-card">
+              <div class="sticker-controls">
+                <textarea id="stickerBarcode" rows="3" placeholder="Barcode
+—or, with Details Sticker enabled:
+Details ↵ Barcode ↵ Details ↵ Barcode" spellcheck="false"></textarea>
+                <div class="sticker-control-row">
+                  <input id="stickerWidth" type="number" min="5" max="200" step="0.1" value="50" placeholder="Width (mm)" aria-label="Barcode width in millimetres">
+                  <input id="stickerHeight" type="number" min="5" max="100" step="0.1" value="25" placeholder="Height (mm)" aria-label="Barcode height in millimetres">
+                  <input id="stickerCount" type="number" min="1" max="500" step="1" value="1" placeholder="Copies" aria-label="Number of barcodes">
+                </div>
+                <div class="sticker-control-row sticker-options-row">
+                  <label class="sticker-details-toggle"><input id="stickerDetails" type="checkbox"> Details Sticker</label>
+                  <input id="stickerGap" type="number" min="0" max="50" step="0.1" value="5" placeholder="Gap (mm)" aria-label="Gap and page margin in millimetres">
+                  <select id="stickerLayout" aria-label="Grid direction">
+                    <option value="horizontal">Horizontal grid</option>
+                    <option value="vertical">Vertical grid</option>
+                  </select>
+                  <button type="button" id="stickerPrintBtn" class="primary">Print A4</button>
+                </div>
+              </div>
+              <div class="sticker-preview-wrap">
+                <canvas id="stickerCanvas" width="2480" height="3508"></canvas>
+              </div>
+              <div id="stickerStatus" class="msg" aria-live="polite"></div>
             </section>
           </section>
 

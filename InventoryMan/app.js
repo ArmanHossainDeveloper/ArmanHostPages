@@ -2974,7 +2974,8 @@
     stockTab: '▦',
     receiveTab: '↓',
     sprsTab: '▣',
-    cashClosingTab: 'ر'
+    cashClosingTab: 'ر',
+    stickerPrintingTab: '▥'
   };
   var pinnedTabs = [];
   try {
@@ -3089,6 +3090,168 @@
     $('userDropdown').classList.add('hidden');
     closeNavDropdown();
   });
+
+
+  /* --------------------------------
+     STICKER PRINTING — A4 / 300 DPI
+  -------------------------------- */
+  (function initStickerPrinting() {
+    var canvas = $('stickerCanvas');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d');
+    var pxPerMm = 300 / 25.4;
+    var pageWidthMm = 210;
+    var pageHeightMm = 297;
+    var $sticker = function (id) { return $(id); };
+
+    function fitFont(text, preferred, maxWidth) {
+      var size = preferred;
+      ctx.font = '600 ' + size + 'px Arial, sans-serif';
+      while (size > 7 && ctx.measureText(text).width > maxWidth) {
+        size -= 1;
+        ctx.font = '600 ' + size + 'px Arial, sans-serif';
+      }
+      return size;
+    }
+
+    // Fit detail text edge-to-edge: short text gets a larger font,
+    // while longer text gets a smaller font, all using the same width.
+    function fullWidthDetailFont(text, targetWidth) {
+      ctx.font = '600 1px Arial, sans-serif';
+      var measuredAtOnePx = ctx.measureText(text).width;
+      return measuredAtOnePx > 0 ? targetWidth / measuredAtOnePx : 1;
+    }
+
+    function drawStickerPage() {
+      var raw = $sticker('stickerBarcode').value;
+      var detailsMode = $sticker('stickerDetails').checked;
+      var widthMm = Number($sticker('stickerWidth').value);
+      var heightMm = Number($sticker('stickerHeight').value);
+      var countInput = $sticker('stickerCount');
+      var count = Math.max(1, Math.floor(Number(countInput.value) || 1));
+      var layout = $sticker('stickerLayout').value;
+      var gapMm = Number($sticker('stickerGap').value);
+      var status = $sticker('stickerStatus');
+      countInput.disabled = detailsMode;
+
+      var tokens = raw.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(function (line) { return line.length > 0; });
+      var stickers = [];
+      if (detailsMode) {
+        // Each non-empty line is one value: Details, Barcode, Details, Barcode...
+        // Details lines retain internal spaces.
+        for (var k = 0; k + 1 < tokens.length; k += 2) {
+          stickers.push({ details: tokens[k], barcode: tokens[k + 1] });
+        }
+        if (tokens.length % 2 !== 0) {
+          status.textContent = 'Add a barcode on the line after the last details value.';
+        }
+      } else if (raw.trim()) {
+        stickers.push({ details: '', barcode: raw.trim() });
+      }
+
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (!stickers.length) { status.textContent = ''; return false; }
+
+      if (!isFinite(widthMm) || !isFinite(heightMm) || widthMm < 5 || heightMm < 5 ||
+          widthMm > 200 || heightMm > 100 || !isFinite(gapMm) || gapMm < 0 || gapMm > 50) {
+        status.textContent = 'Invalid size or gap.';
+        return false;
+      }
+
+      var patterns = stickers.map(function (item) { return encodeCode128(item.barcode); });
+      if (patterns.some(function (pattern) { return !pattern; })) {
+        status.textContent = 'Barcode values must contain printable ASCII text (Code 128).';
+        return false;
+      }
+
+      var availableWidth = pageWidthMm - 2 * gapMm;
+      var requested = detailsMode ? stickers.length : count;
+      var widthPx = widthMm * pxPerMm;
+      var detailFonts = detailsMode ? stickers.map(function (item) {
+        return fullWidthDetailFont(item.details, widthPx);
+      }) : [];
+      var maxDetailHeightPx = detailsMode && detailFonts.length
+        ? Math.max.apply(null, detailFonts.map(function (font) { return font * 1.2; }))
+        : 0;
+      var detailInnerGapPx = detailsMode ? heightMm * pxPerMm * 0.025 : 0;
+      // The detail band includes its own breathing room above the barcode.
+      var detailBandMm = (maxDetailHeightPx + detailInnerGapPx) / pxPerMm;
+      var maxCols = Math.floor((availableWidth + gapMm + 1e-9) / (widthMm + gapMm));
+      var rowPitchMm = heightMm + detailBandMm + gapMm;
+      var maxRows = Math.floor((pageHeightMm - 2 * gapMm + gapMm + 1e-9) / rowPitchMm);
+      if (maxCols < 1 || maxRows < 1) { status.textContent = 'Barcode and details do not fit on A4.'; return false; }
+
+      var capacity = maxCols * maxRows;
+      if (requested > capacity) {
+        status.textContent = 'Only ' + capacity + ' fit on A4 with this size and gap.';
+        return false;
+      }
+
+      ctx.fillStyle = '#000';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (var n = 0; n < requested; n++) {
+        var item = stickers[detailsMode ? n : 0];
+        var pattern = patterns[detailsMode ? n : 0];
+        var col = layout === 'horizontal' ? n % maxCols : Math.floor(n / maxRows);
+        var row = layout === 'horizontal' ? Math.floor(n / maxCols) : n % maxRows;
+        var x = (gapMm + col * (widthMm + gapMm)) * pxPerMm;
+        var y = (gapMm + row * (heightMm + detailBandMm + gapMm)) * pxPerMm;
+        var heightPx = heightMm * pxPerMm;
+        var patternUnits = 0;
+        for (var i = 0; i < pattern.length; i++) patternUnits += Number(pattern.charAt(i));
+        var moduleWidth = widthPx / patternUnits;
+        var detailFont = detailsMode ? detailFonts[n] : 0;
+        var detailHeight = detailsMode ? detailFont * 1.2 : 0;
+        var codeTextHeight = heightPx * 0.20;
+        var innerGap = heightPx * 0.025;
+        // Keep the barcode's full configured height independent of detail text.
+        var barHeight = heightPx - codeTextHeight - innerGap;
+        var barY = y + maxDetailHeightPx + (detailsMode ? detailInnerGapPx : 0);
+        var cursor = x;
+        for (var j = 0; j < pattern.length; j++) {
+          var segment = Number(pattern.charAt(j)) * moduleWidth;
+          if (j % 2 === 0) ctx.fillRect(cursor, barY, segment, barHeight);
+          cursor += segment;
+        }
+
+        if (detailsMode) {
+          ctx.font = '600 ' + detailFont + 'px Arial, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.fillText(item.details, x + widthPx / 2, y + maxDetailHeightPx);
+          ctx.textBaseline = 'middle';
+        }
+        var codeFont = fitFont(item.barcode, Math.max(10, Math.min(38, codeTextHeight * 0.62)), widthPx * 0.94);
+        ctx.font = '500 ' + codeFont + 'px Arial, sans-serif';
+        ctx.fillText(item.barcode, x + widthPx / 2, barY + heightPx - codeTextHeight / 2, widthPx * 0.94);
+      }
+      if (!(detailsMode && tokens.length % 2 !== 0)) {
+        status.textContent = requested + ' sticker' + (requested === 1 ? '' : 's') + ' · A4 · 300 DPI';
+      }
+      return true;
+    }
+
+    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerDetails']
+      .forEach(function (id) {
+        $sticker(id).addEventListener('input', drawStickerPage);
+        $sticker(id).addEventListener('change', drawStickerPage);
+      });
+    $sticker('stickerPrintBtn').addEventListener('click', function () {
+      if (!drawStickerPage()) return;
+      var image = canvas.toDataURL('image/png');
+      var printWindow = window.open('', '_blank');
+      if (!printWindow) { toast('Allow pop-ups to print the A4 sheet.', true); return; }
+      printWindow.document.open();
+      printWindow.document.write('<!doctype html><html><head><title>Sticker Printing</title>' +
+        '<style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;width:210mm;height:297mm}' +
+        'img{display:block;width:210mm;height:297mm}</style></head><body>' +
+        '<img src="' + image + '" onload="window.focus();window.print();"></body></html>');
+      printWindow.document.close();
+    });
+    drawStickerPage();
+  })();
 
   /* --------------------------------
      TAB NAVIGATION
@@ -5644,7 +5807,8 @@
     'stockTab',
     'receiveTab',
     'sprsTab',
-    'cashClosingTab'
+    'cashClosingTab',
+    'stickerPrintingTab'
   ];
 
   if (validTabs.indexOf(savedTab) === -1) {
