@@ -35,6 +35,7 @@
             <button class="tab" data-tab="stockTab">Inventory</button>
             <button class="tab" data-tab="receiveTab">Receive Items</button>
             <button class="tab" data-tab="sprsTab">SPRS</button>
+            <button class="tab" data-tab="cashClosingTab">Cash Closing</button>
           </div>
         </div>
       </aside>
@@ -316,6 +317,21 @@
           </section>
 
 
+          <section id="cashClosingTab" class="tab-content">
+            <section class="card cash-closing-card">
+              <input id="cashSascoApp" type="number" inputmode="decimal" step="0.01" placeholder="Sasco App" aria-label="Sasco App">
+              <input id="cashTotalSale" type="number" inputmode="decimal" step="0.01" placeholder="Total Sale" aria-label="Total Sale">
+              <button type="button" id="scanAtmBtn" class="primary wide">Scan ATM</button>
+              <output id="atmTotalOutput" class="atm-total-output" aria-live="polite">
+                <div class="cash-report-row"><span>ATM</span><strong id="cashAtmValue">0.00</strong></div>
+                <div class="cash-report-row"><span>App</span><strong id="cashAppValue">0.00</strong></div>
+                <div class="cash-report-row cash-report-total"><span>=</span><strong id="cashCombinedValue">0.00</strong></div>
+                <div class="cash-report-row"><span>Sale</span><strong id="cashSaleValue">0.00</strong></div>
+                <div class="cash-report-row cash-report-cash"><span>Cash</span><strong id="cashCashValue">0.00</strong></div>
+              </output>
+            </section>
+          </section>
+
           <section id="stockTab" class="tab-content">
             <section class="card">
               <h2>Inventory</h2>
@@ -500,6 +516,18 @@
         <span class="modal-actions-spacer"></span>
         <button type="button" data-scanner-close>Cancel</button>
       </div>
+    </div>
+  </div>
+
+  <div id="cashQrModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-cash-qr-close></div>
+    <div class="modal-card scanner-card" role="dialog" aria-modal="true" aria-label="Scan ATM QR Code">
+      <div class="modal-head">
+        <div><h2>Scan ATM</h2><div id="cashQrStatus" class="modal-subtitle">Point your camera at the QR code</div></div>
+        <button type="button" class="modal-close" data-cash-qr-close aria-label="Close">×</button>
+      </div>
+      <div id="cashQrReader" class="barcode-reader"></div>
+      <div class="modal-actions"><span class="modal-actions-spacer"></span><button type="button" data-cash-qr-close>Cancel</button></div>
     </div>
   </div>
 

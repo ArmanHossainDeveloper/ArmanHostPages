@@ -2973,7 +2973,8 @@
     inventoryTab: '▤',
     stockTab: '▦',
     receiveTab: '↓',
-    sprsTab: '▣'
+    sprsTab: '▣',
+    cashClosingTab: 'ر'
   };
   var pinnedTabs = [];
   try {
@@ -5642,7 +5643,8 @@
     'inventoryTab',
     'stockTab',
     'receiveTab',
-    'sprsTab'
+    'sprsTab',
+    'cashClosingTab'
   ];
 
   if (validTabs.indexOf(savedTab) === -1) {
@@ -5664,5 +5666,208 @@
       }
     }
   });
+
+
+  /* --------------------------------
+     CASH CLOSING - QR RECONCILIATION
+  -------------------------------- */
+  (function initCashClosing() {
+    var modal = $('cashQrModal');
+    var reader = $('cashQrReader');
+    var status = $('cashQrStatus');
+    var scanBtn = $('scanAtmBtn');
+    var output = $('atmTotalOutput');
+    var appInput = $('cashSascoApp');
+    var saleInput = $('cashTotalSale');
+    var atmValue = 0;
+    var stream = null;
+    var video = null;
+    var detector = null;
+    var frame = 0;
+    var html5Scanner = null;
+    var scanning = false;
+
+    function closeQrScanner() {
+      scanning = false;
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      if (html5Scanner) {
+        try { html5Scanner.stop().catch(function () {}); } catch (e) {}
+        try { html5Scanner.clear(); } catch (e) {}
+        html5Scanner = null;
+      }
+      if (stream) stream.getTracks().forEach(function (track) { track.stop(); });
+      stream = null;
+      video = null;
+      detector = null;
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.setAttribute('aria-hidden', 'true');
+      }
+      if (reader) reader.replaceChildren();
+    }
+
+    function updateCashClosing() {
+      var appValue = Number(appInput && appInput.value) || 0;
+      var saleValue = Number(saleInput && saleInput.value) || 0;
+      var combinedValue = atmValue + appValue;
+      var cashValue = saleValue - combinedValue;
+      var values = {
+        cashAtmValue: atmValue,
+        cashAppValue: appValue,
+        cashCombinedValue: combinedValue,
+        cashSaleValue: saleValue,
+        cashCashValue: cashValue
+      };
+      Object.keys(values).forEach(function (id) {
+        var el = $(id);
+        if (el) el.textContent = values[id].toFixed(2);
+      });
+    }
+
+    if (appInput) appInput.addEventListener('input', updateCashClosing);
+    if (saleInput) saleInput.addEventListener('input', updateCashClosing);
+    updateCashClosing();
+
+    function parseAtmTotal(html) {
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var amounts = [];
+      Array.prototype.forEach.call(doc.querySelectorAll('tr'), function (row) {
+        var cells = row.querySelectorAll('td');
+        if (cells.length < 3) return;
+        var transactionType = (cells[0].textContent || '').replace(/\s+/g, ' ').trim().toUpperCase();
+        if (transactionType !== 'P/ON') return;
+        var amountText = (cells[2].textContent || '').replace(/[\s,]/g, '').trim();
+        var amount = Number(amountText);
+        if (amountText && Number.isFinite(amount)) amounts.push(amount);
+      });
+      if (!amounts.length) throw new Error('No P/ON amounts were found in this receipt.');
+      return amounts.reduce(function (sum, value) { return sum + value; }, 0);
+    }
+
+    async function processQrUrl(rawValue) {
+      var url;
+      try { url = new URL(String(rawValue).trim()); } catch (e) {
+        throw new Error('The QR code does not contain a valid webpage URL.');
+      }
+      if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+        throw new Error('The QR code must contain an HTTP or HTTPS webpage URL.');
+      }
+      if (status) status.textContent = 'Downloading receipt HTML…';
+      var response = await fetch(url.href, { method: 'GET', credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Could not download the receipt HTML (' + response.status + ').');
+      var contentType = response.headers.get('content-type') || '';
+      var html = await response.text();
+      if (!/html/i.test(contentType) && !/<html[\s>]/i.test(html)) {
+        throw new Error('The QR link did not return an HTML webpage.');
+      }
+      var total = parseAtmTotal(html);
+      atmValue = total;
+      updateCashClosing();
+      closeQrScanner();
+    }
+
+    async function handleQr(rawValue) {
+      if (!scanning) return;
+      scanning = false;
+      if (status) status.textContent = 'Reading receipt…';
+      try {
+        await processQrUrl(rawValue);
+      } catch (error) {
+        if (status) status.textContent = error && error.message ? error.message : 'Could not read this receipt.';
+        toast(error && error.message ? error.message : 'Could not read this receipt.', true);
+        scanning = true;
+        if (detector && video) frame = requestAnimationFrame(scanFrame);
+      }
+    }
+
+    async function scanFrame() {
+      if (!scanning || !detector || !video) return;
+      if (video.readyState >= 2) {
+        try {
+          var codes = await detector.detect(video);
+          if (codes && codes.length && codes[0].rawValue) {
+            await handleQr(codes[0].rawValue);
+            return;
+          }
+        } catch (e) {}
+      }
+      if (scanning) frame = requestAnimationFrame(scanFrame);
+    }
+
+    async function startQrScanner() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Camera access requires HTTPS and a supported browser.');
+      }
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' } }
+      });
+      if ('BarcodeDetector' in window) {
+        try {
+          var formats = await window.BarcodeDetector.getSupportedFormats();
+          if (formats.indexOf('qr_code') !== -1) detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        } catch (e) {}
+      }
+      if (detector) {
+        video = document.createElement('video');
+        video.className = 'barcode-video';
+        video.setAttribute('playsinline', '');
+        video.muted = true;
+        video.srcObject = stream;
+        reader.replaceChildren(video);
+        await video.play();
+        scanning = true;
+        if (status) status.textContent = 'Point your camera at the QR code';
+        frame = requestAnimationFrame(scanFrame);
+        return;
+      }
+
+      // Fallback QR scanner for browsers without native QR BarcodeDetector.
+      stream.getTracks().forEach(function (track) { track.stop(); });
+      stream = null;
+      await new Promise(function (resolve, reject) {
+        if (typeof window.Html5Qrcode === 'function') return resolve();
+        var script = document.createElement('script');
+        script.src = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+        script.async = true;
+        script.onload = function () {
+          if (typeof window.Html5Qrcode === 'function') resolve();
+          else reject(new Error('QR scanner could not be initialized.'));
+        };
+        script.onerror = function () { reject(new Error('Could not load the QR scanner. Check your internet connection.')); };
+        document.head.appendChild(script);
+      });
+      html5Scanner = new window.Html5Qrcode('cashQrReader', { verbose: false });
+      scanning = true;
+      await html5Scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 230, height: 230 }, aspectRatio: 1 },
+        function (decodedText) { handleQr(decodedText); },
+        function () {}
+      );
+      if (status) status.textContent = 'Point your camera at the QR code';
+    }
+
+    if (scanBtn) scanBtn.addEventListener('click', async function () {
+      if (!modal) return;
+      modal.classList.remove('hidden');
+      modal.setAttribute('aria-hidden', 'false');
+      if (status) status.textContent = 'Starting camera…';
+      try {
+        await startQrScanner();
+      } catch (error) {
+        closeQrScanner();
+        toast(error && error.message ? error.message : 'Unable to start QR scanner.', true);
+      }
+    });
+
+    document.querySelectorAll('[data-cash-qr-close]').forEach(function (el) {
+      el.addEventListener('click', closeQrScanner);
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && modal && !modal.classList.contains('hidden')) closeQrScanner();
+    });
+  })();
 
 })();
