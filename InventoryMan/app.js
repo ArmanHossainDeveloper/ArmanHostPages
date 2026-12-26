@@ -4302,6 +4302,10 @@
   var sprsDisplayTotalPricePerUnit = false;
   // Volatile SPRS item checkmarks; intentionally not persisted.
   var sprsCheckedItems = Object.create(null);
+  var sprsLineIdCounter = 0;
+  function sprsItemCheckKey(doc, line) {
+    return String(doc.id) + ':' + String(line && line._sprsItemId || '');
+  }
   if (!Array.isArray(sprsDocs)) sprsDocs = [];
   // Normalize legacy SPRS items into the intentionally minimal local schema:
   // barcode, price, qty, and dates only. Never import My Store pricing.
@@ -4310,10 +4314,11 @@
     if (!Number.isInteger(Number(doc.id))) doc.id = null;
     else doc.id = Number(doc.id);
     if (!Array.isArray(doc.lines)) doc.lines = [];
-    doc.lines = doc.lines.map(function (line) {
+    doc.lines = doc.lines.map(function (line, index) {
       line = line || {};
       var dates = Array.isArray(line.dates) ? line.dates.slice() : (line.date ? [line.date] : []);
       return {
+        _sprsItemId: line._sprsItemId || ('legacy-' + doc.id + '-' + index),
         barcode: String(line.barcode || ''),
         price: line.price == null ? '' : String(line.price),
         qty: line.qty != null ? String(line.qty) : (line.quantity == null ? '' : String(line.quantity)),
@@ -4454,8 +4459,8 @@
     ['sprsEditDocNameBtn','sprsSubmitDocBtn','sprsDeleteDocBtn','sprsImportClipboardBtn'].forEach(function (id) { var b = $(id); if (b) b.disabled = !sprsActiveDocId; });
     var moveButton = $('sprsMoveItemsBtn');
     var activeDoc = docs.find(function (d) { return d.id === sprsActiveDocId; });
-    var hasSelectedItems = !!(activeDoc && (activeDoc.lines || []).some(function (_, index) {
-      return !!sprsCheckedItems[String(activeDoc.id) + ':' + index];
+    var hasSelectedItems = !!(activeDoc && (activeDoc.lines || []).some(function (line) {
+      return !!sprsCheckedItems[sprsItemCheckKey(activeDoc, line)];
     }));
     if (moveButton) moveButton.disabled = !sprsActiveDocId || !hasSelectedItems;
   }
@@ -4535,6 +4540,9 @@
       return;
     }
     var lines = Array.isArray(doc.lines) ? doc.lines : [];
+    lines.forEach(function (line) {
+      if (!line._sprsItemId) line._sprsItemId = 'new-' + doc.id + '-' + (++sprsLineIdCounter);
+    });
     host.innerHTML = '<div class="sprs-entry-barcode-row' + (sprsBarcodeToolsVisible ? '' : ' hidden') + '">' +
       '<input id="sprsBarcodeInput" class="sprs-barcode-entry" type="text" inputmode="numeric" autocomplete="off" placeholder="Type barcode" aria-label="Barcode">' +
       '<button type="button" id="sprsScanBarcodeBtn" class="primary store-scan-btn sprs-scan-btn">Scan Barcode</button>' +
@@ -4566,7 +4574,7 @@
           }
         }
         var priceText = displayedPrice;
-        var checkKey = String(doc.id) + ':' + i;
+        var checkKey = sprsItemCheckKey(doc, line);
         var isChecked = !!sprsCheckedItems[checkKey];
         return '<article class="store-item-card expanded sprs-item-card' + (isChecked ? ' sprs-item-checked' : '') + '" data-sprs-edit-line="' + i + '" data-sprs-check-key="' + esc(checkKey) + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
           '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '<input class="sprs-item-check" type="checkbox" aria-label="Mark item checked"' + (isChecked ? ' checked' : '') + '></div>' +
@@ -4622,6 +4630,7 @@
       var qty = row.getAttribute('data-qty');
       var dates = row.getAttribute('data-dates');
       return {
+        _sprsItemId: row.getAttribute('data-sprs-check-key') ? row.getAttribute('data-sprs-check-key').split(':').slice(1).join(':') : (existing._sprsItemId || ('new-' + doc.id + '-' + (++sprsLineIdCounter))),
         barcode: barcode == null || barcode === '' ? String(existing.barcode || '') : barcode,
         price: price == null || price === '' ? (existing.price == null ? '' : String(existing.price)) : price,
         qty: qty == null || qty === '' ? (existing.qty == null ? '' : String(existing.qty)) : qty,
@@ -4933,6 +4942,13 @@
         qtyText = String(columns[1] || '').trim().replace(/,/g, '');
         priceText = String(columns[4] || '').trim().replace(/,/g, '');
         hasPrice = true;
+      } else if (columns.length === 3) {
+        // New three-item layout: SKU - details<TAB>quantity<TAB>ignored.
+        // Only the SKU and quantity are imported; the third item is intentionally ignored.
+        var threeItemText = String(columns[0] || '').trim();
+        var threeItemSkuMatch = threeItemText.match(/^(.+?)\s*-\s*/);
+        skuCode = threeItemSkuMatch ? threeItemSkuMatch[1].trim() : threeItemText;
+        qtyText = String(columns[1] || '').trim().replace(/,/g, '');
       } else {
         // Whitespace splitting supports spaces and tabs for both compact formats.
         var compactColumns = rawLine.trim().split(/[\t ]+/);
@@ -5108,8 +5124,8 @@
       var moveButton = $('sprsMoveItemsBtn');
       if (moveButton) {
         var activeDoc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId; });
-        var hasSelectedItems = !!(activeDoc && (activeDoc.lines || []).some(function (_, index) {
-          return !!sprsCheckedItems[String(activeDoc.id) + ':' + index];
+        var hasSelectedItems = !!(activeDoc && (activeDoc.lines || []).some(function (line) {
+          return !!sprsCheckedItems[sprsItemCheckKey(activeDoc, line)];
         }));
         moveButton.disabled = !sprsActiveDocId || !hasSelectedItems;
       }
@@ -5223,8 +5239,8 @@
     }
 
     var selectedIndexes = [];
-    doc.lines.forEach(function (_, index) {
-      if (sprsCheckedItems[String(doc.id) + ':' + index]) selectedIndexes.push(index);
+    doc.lines.forEach(function (line, index) {
+      if (sprsCheckedItems[sprsItemCheckKey(doc, line)]) selectedIndexes.push(index);
     });
     var selectedOnly = selectedIndexes.length > 0;
     var linesToSubmit = selectedOnly
@@ -5543,8 +5559,8 @@
     }
 
     var selectedIndexes = [];
-    sourceDoc.lines.forEach(function (_, index) {
-      if (sprsCheckedItems[String(sourceDoc.id) + ':' + index]) selectedIndexes.push(index);
+    sourceDoc.lines.forEach(function (line, index) {
+      if (sprsCheckedItems[sprsItemCheckKey(sourceDoc, line)]) selectedIndexes.push(index);
     });
     if (!selectedIndexes.length) {
       toast('Select the item(s) you want to move first.', true);
@@ -5700,8 +5716,8 @@
     if (!doc) return;
 
     var selectedIndexes = [];
-    (doc.lines || []).forEach(function (_, index) {
-      if (sprsCheckedItems[String(doc.id) + ':' + index]) selectedIndexes.push(index);
+    (doc.lines || []).forEach(function (line, index) {
+      if (sprsCheckedItems[sprsItemCheckKey(doc, line)]) selectedIndexes.push(index);
     });
     var selectedOnly = selectedIndexes.length > 0;
 
@@ -5893,22 +5909,6 @@
     if (saleInput) saleInput.addEventListener('input', updateCashClosing);
     updateCashClosing();
 
-    function parseAtmTotal(html) {
-      var doc = new DOMParser().parseFromString(html, 'text/html');
-      var amounts = [];
-      Array.prototype.forEach.call(doc.querySelectorAll('tr'), function (row) {
-        var cells = row.querySelectorAll('td');
-        if (cells.length < 3) return;
-        var transactionType = (cells[0].textContent || '').replace(/\s+/g, ' ').trim().toUpperCase();
-        if (transactionType !== 'P/ON') return;
-        var amountText = (cells[2].textContent || '').replace(/[\s,]/g, '').trim();
-        var amount = Number(amountText);
-        if (amountText && Number.isFinite(amount)) amounts.push(amount);
-      });
-      if (!amounts.length) throw new Error('No P/ON amounts were found in this receipt.');
-      return amounts.reduce(function (sum, value) { return sum + value; }, 0);
-    }
-
     async function processQrUrl(rawValue) {
       var url;
       try { url = new URL(String(rawValue).trim()); } catch (e) {
@@ -5917,15 +5917,17 @@
       if (url.protocol !== 'https:' && url.protocol !== 'http:') {
         throw new Error('The QR code must contain an HTTP or HTTPS webpage URL.');
       }
-      if (status) status.textContent = 'Downloading receipt HTML…';
-      var response = await fetch(url.href, { method: 'GET', credentials: 'same-origin' });
-      if (!response.ok) throw new Error('Could not download the receipt HTML (' + response.status + ').');
-      var contentType = response.headers.get('content-type') || '';
-      var html = await response.text();
-      if (!/html/i.test(contentType) && !/<html[\s>]/i.test(html)) {
-        throw new Error('The QR link did not return an HTML webpage.');
+      if (status) status.textContent = 'Reading receipt on server…';
+
+      var result = await call('api_getAtmTotal', S.token, url.href);
+      if (!result || !result.ok) {
+        throw new Error(result && (result.message || result.error)
+          ? (result.message || result.error)
+          : 'Could not read the receipt.');
       }
-      var total = parseAtmTotal(html);
+      var total = Number(result.total);
+      if (!Number.isFinite(total)) throw new Error('The server returned an invalid receipt total.');
+
       atmValue = total;
       updateCashClosing();
       closeQrScanner();
