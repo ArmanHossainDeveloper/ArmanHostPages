@@ -3131,6 +3131,7 @@
       var count = Math.max(1, Math.floor(Number(countInput.value) || 1));
       var layout = $sticker('stickerLayout').value;
       var gapMm = Number($sticker('stickerGap').value);
+      var leftMarginMm = Number($sticker('stickerLeftMargin').value);
       var status = $sticker('stickerStatus');
       countInput.disabled = detailsMode;
 
@@ -3154,8 +3155,9 @@
       if (!stickers.length) { status.textContent = ''; return false; }
 
       if (!isFinite(widthMm) || !isFinite(heightMm) || widthMm < 5 || heightMm < 5 ||
-          widthMm > 200 || heightMm > 100 || !isFinite(gapMm) || gapMm < 0 || gapMm > 50) {
-        status.textContent = 'Invalid size or gap.';
+          widthMm > 200 || heightMm > 100 || !isFinite(gapMm) || gapMm < 0 || gapMm > 50 ||
+          !isFinite(leftMarginMm) || leftMarginMm < 0 || leftMarginMm > 100) {
+        status.textContent = 'Invalid size, gap, or left margin.';
         return false;
       }
 
@@ -3165,7 +3167,8 @@
         return false;
       }
 
-      var availableWidth = pageWidthMm - 2 * gapMm;
+      // Keep the right, top, and bottom margins tied to Gap; left margin is independent.
+      var availableWidth = pageWidthMm - leftMarginMm - gapMm;
       var requested = detailsMode ? stickers.length : count;
       var widthPx = widthMm * pxPerMm;
       var detailFonts = detailsMode ? stickers.map(function (item) {
@@ -3196,7 +3199,7 @@
         var pattern = patterns[detailsMode ? n : 0];
         var col = layout === 'horizontal' ? n % maxCols : Math.floor(n / maxRows);
         var row = layout === 'horizontal' ? Math.floor(n / maxCols) : n % maxRows;
-        var x = (gapMm + col * (widthMm + gapMm)) * pxPerMm;
+        var x = (leftMarginMm + col * (widthMm + gapMm)) * pxPerMm;
         var y = (gapMm + row * (heightMm + detailBandMm + gapMm)) * pxPerMm;
         var heightPx = heightMm * pxPerMm;
         var patternUnits = 0;
@@ -3233,11 +3236,31 @@
       return true;
     }
 
-    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerDetails']
+    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerLeftMargin', 'stickerDetails']
       .forEach(function (id) {
         $sticker(id).addEventListener('input', drawStickerPage);
         $sticker(id).addEventListener('change', drawStickerPage);
       });
+    [
+      ['stickerWidth', 'stickerWidthRange'],
+      ['stickerHeight', 'stickerHeightRange'],
+      ['stickerCount', 'stickerCountRange'],
+      ['stickerGap', 'stickerGapRange'],
+      ['stickerLeftMargin', 'stickerLeftMarginRange']
+    ].forEach(function (pair) {
+      var numberInput = $sticker(pair[0]);
+      var rangeInput = $sticker(pair[1]);
+      numberInput.addEventListener('input', function () {
+        var value = Number(numberInput.value);
+        if (numberInput.value !== '' && isFinite(value)) {
+          rangeInput.value = String(Math.min(Number(rangeInput.max), Math.max(Number(rangeInput.min), value)));
+        }
+      });
+      rangeInput.addEventListener('input', function () {
+        numberInput.value = rangeInput.value;
+        drawStickerPage();
+      });
+    });
     $sticker('stickerPrintBtn').addEventListener('click', function () {
       if (!drawStickerPage()) return;
       var image = canvas.toDataURL('image/png');
