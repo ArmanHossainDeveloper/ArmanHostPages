@@ -3132,6 +3132,7 @@
       var layout = $sticker('stickerLayout').value;
       var gapMm = Number($sticker('stickerGap').value);
       var leftMarginMm = Number($sticker('stickerLeftMargin').value);
+      var centerHorizontally = $sticker('stickerCenterHorizontally').checked;
       var status = $sticker('stickerStatus');
       countInput.disabled = detailsMode;
 
@@ -3199,7 +3200,14 @@
         var pattern = patterns[detailsMode ? n : 0];
         var col = layout === 'horizontal' ? n % maxCols : Math.floor(n / maxRows);
         var row = layout === 'horizontal' ? Math.floor(n / maxCols) : n % maxRows;
-        var x = (leftMarginMm + col * (widthMm + gapMm)) * pxPerMm;
+        var centeredColumns = layout === 'horizontal'
+          ? Math.min(requested, maxCols)
+          : Math.ceil(requested / maxRows);
+        var centeredGridWidthMm = centeredColumns * widthMm + Math.max(0, centeredColumns - 1) * gapMm;
+        var startXmm = centerHorizontally
+          ? (pageWidthMm - centeredGridWidthMm) / 2
+          : leftMarginMm;
+        var x = (startXmm + col * (widthMm + gapMm)) * pxPerMm;
         var y = (gapMm + row * (heightMm + detailBandMm + gapMm)) * pxPerMm;
         var heightPx = heightMm * pxPerMm;
         var patternUnits = 0;
@@ -3236,7 +3244,7 @@
       return true;
     }
 
-    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerLeftMargin', 'stickerDetails']
+    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerLeftMargin', 'stickerDetails', 'stickerCenterHorizontally']
       .forEach(function (id) {
         $sticker(id).addEventListener('input', drawStickerPage);
         $sticker(id).addEventListener('change', drawStickerPage);
@@ -3348,10 +3356,14 @@
     var values = Object.keys(ids).sort(function (a, b) {
       return String((master.categories || {})[a] || a).localeCompare(String((master.categories || {})[b] || b), undefined, { numeric: true, sensitivity: 'base' });
     });
-    select.innerHTML = '<option value="">All categories</option>' + values.map(function (id) {
-      return '<option value="' + esc(id) + '">' + esc((master.categories || {})[id] || ('Category ' + id)) + '</option>';
-    }).join('');
-    select.value = ids[expirySubmissionCategory] ? expirySubmissionCategory : '';
+    select.innerHTML = '<option value="">All categories</option>' +
+      '<option value="__uncategorized__">Uncategorized</option>' +
+      values.map(function (id) {
+        return '<option value="' + esc(id) + '">' + esc((master.categories || {})[id] || ('Category ' + id)) + '</option>';
+      }).join('');
+    select.value = expirySubmissionCategory === '__uncategorized__'
+      ? '__uncategorized__'
+      : (ids[expirySubmissionCategory] ? expirySubmissionCategory : '');
     expirySubmissionCategory = select.value;
   }
 
@@ -3364,7 +3376,9 @@
     expirySubmissionRows = S.rows.filter(function (row) {
       // Exclude products with no valid expiry date before applying category.
       if (!expirySubmissionLatestDate(row)) return false;
-      return !expirySubmissionCategory || expirySubmissionCategoryId(row) === expirySubmissionCategory;
+      if (!expirySubmissionCategory) return true;
+      if (expirySubmissionCategory === '__uncategorized__') return !expirySubmissionCategoryId(row);
+      return expirySubmissionCategoryId(row) === expirySubmissionCategory;
     });
     $('expirySubmissionCount').textContent = String(expirySubmissionRows.length);
     var host = $('expirySubmissionList');
