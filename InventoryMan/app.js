@@ -3093,29 +3093,34 @@
 
 
   /* --------------------------------
-     STICKER PRINTING — A4 / 300 DPI
+     STICKER PRINTING — VECTOR SVG / A4
   -------------------------------- */
   (function initStickerPrinting() {
-    var canvas = $('stickerCanvas');
-    if (!canvas) return;
-    var ctx = canvas.getContext('2d');
-    var pxPerMm = 300 / 25.4;
+    var svg = $('stickerCanvas');
+    if (!svg) return;
+    // Canvas is used only for accurate font measurement; all visible and printed
+    // artwork is SVG vector geometry and remains sharp at any print resolution.
+    var measureCanvas = document.createElement('canvas');
+    var ctx = measureCanvas.getContext('2d');
     var pageWidthMm = 210;
     var pageHeightMm = 297;
+    var pxPerMm = 300 / 25.4;
     var $sticker = function (id) { return $(id); };
 
+    function escapeXml(value) {
+      return String(value).replace(/[&<>"']/g, function (ch) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[ch];
+      });
+    }
     function fitFont(text, preferred, maxWidth) {
       var size = preferred;
-      ctx.font = '600 ' + size + 'px Arial, sans-serif';
+      ctx.font = '500 ' + size + 'px Arial, sans-serif';
       while (size > 7 && ctx.measureText(text).width > maxWidth) {
         size -= 1;
-        ctx.font = '600 ' + size + 'px Arial, sans-serif';
+        ctx.font = '500 ' + size + 'px Arial, sans-serif';
       }
       return size;
     }
-
-    // Fit detail text edge-to-edge: short text gets a larger font,
-    // while longer text gets a smaller font, all using the same width.
     function fullWidthDetailFont(text, targetWidth) {
       ctx.font = '600 1px Arial, sans-serif';
       var measuredAtOnePx = ctx.measureText(text).width;
@@ -3139,147 +3144,91 @@
       var tokens = raw.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(function (line) { return line.length > 0; });
       var stickers = [];
       if (detailsMode) {
-        // Each non-empty line is one value: Details, Barcode, Details, Barcode...
-        // Details lines retain internal spaces.
-        for (var k = 0; k + 1 < tokens.length; k += 2) {
-          stickers.push({ details: tokens[k], barcode: tokens[k + 1] });
-        }
-        if (tokens.length % 2 !== 0) {
-          status.textContent = 'Add a barcode on the line after the last details value.';
-        }
-      } else if (raw.trim()) {
-        stickers.push({ details: '', barcode: raw.trim() });
-      }
+        for (var k = 0; k + 1 < tokens.length; k += 2) stickers.push({ details: tokens[k], barcode: tokens[k + 1] });
+        if (tokens.length % 2 !== 0) status.textContent = 'Add a barcode on the line after the last details value.';
+      } else if (raw.trim()) stickers.push({ details: '', barcode: raw.trim() });
 
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      svg.innerHTML = '<rect x="0" y="0" width="210" height="297" fill="#fff"/>';
       if (!stickers.length) { status.textContent = ''; return false; }
-
       if (!isFinite(widthMm) || !isFinite(heightMm) || widthMm < 5 || heightMm < 5 ||
           widthMm > 200 || heightMm > 100 || !isFinite(gapMm) || gapMm < 0 || gapMm > 50 ||
           !isFinite(sideMarginMm) || sideMarginMm < 0 || sideMarginMm > 100) {
-        status.textContent = 'Invalid size, gap, or side margin.';
-        return false;
+        status.textContent = 'Invalid size, gap, or side margin.'; return false;
       }
-
       var patterns = stickers.map(function (item) { return encodeCode128(item.barcode); });
       if (patterns.some(function (pattern) { return !pattern; })) {
-        status.textContent = 'Barcode values must contain printable ASCII text (Code 128).';
-        return false;
+        status.textContent = 'Barcode values must contain printable ASCII text (Code 128).'; return false;
       }
 
-      // Apply the side margin equally to the left and right page edges. Gap remains the sticker spacing and top/bottom margin.
       var availableWidth = pageWidthMm - 2 * sideMarginMm;
       var requested = detailsMode ? stickers.length : count;
       var widthPx = widthMm * pxPerMm;
-      var detailFonts = detailsMode ? stickers.map(function (item) {
-        return fullWidthDetailFont(item.details, widthPx);
-      }) : [];
-      var maxDetailHeightPx = detailsMode && detailFonts.length
-        ? Math.max.apply(null, detailFonts.map(function (font) { return font * 1.2; }))
-        : 0;
+      var detailFonts = detailsMode ? stickers.map(function (item) { return fullWidthDetailFont(item.details, widthPx); }) : [];
+      var maxDetailHeightPx = detailsMode && detailFonts.length ? Math.max.apply(null, detailFonts.map(function (font) { return font * 1.2; })) : 0;
       var detailInnerGapPx = detailsMode ? heightMm * pxPerMm * 0.025 : 0;
-      // The detail band includes its own breathing room above the barcode.
       var detailBandMm = (maxDetailHeightPx + detailInnerGapPx) / pxPerMm;
       var maxCols = Math.floor((availableWidth + gapMm + 1e-9) / (widthMm + gapMm));
       var rowPitchMm = heightMm + detailBandMm + gapMm;
-      var maxRows = Math.floor((pageHeightMm - 2 * gapMm + gapMm + 1e-9) / rowPitchMm);
+      var maxRows = Math.floor((pageHeightMm - gapMm + 1e-9) / rowPitchMm);
       if (maxCols < 1 || maxRows < 1) { status.textContent = 'Barcode and details do not fit on A4.'; return false; }
-
       var capacity = maxCols * maxRows;
-      if (requested > capacity) {
-        status.textContent = 'Only ' + capacity + ' fit on A4 with this size and gap.';
-        return false;
-      }
+      if (requested > capacity) { status.textContent = 'Only ' + capacity + ' fit on A4 with this size and gap.'; return false; }
 
-      ctx.fillStyle = '#000';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      var parts = ['<rect x="0" y="0" width="210" height="297" fill="#fff"/>'];
       for (var n = 0; n < requested; n++) {
         var item = stickers[detailsMode ? n : 0];
         var pattern = patterns[detailsMode ? n : 0];
         var col = layout === 'horizontal' ? n % maxCols : Math.floor(n / maxRows);
         var row = layout === 'horizontal' ? Math.floor(n / maxCols) : n % maxRows;
-        var centeredColumns = layout === 'horizontal'
-          ? Math.min(requested, maxCols)
-          : Math.ceil(requested / maxRows);
+        var centeredColumns = layout === 'horizontal' ? Math.min(requested, maxCols) : Math.ceil(requested / maxRows);
         var centeredGridWidthMm = centeredColumns * widthMm + Math.max(0, centeredColumns - 1) * gapMm;
         var centeredStartXmm = (pageWidthMm - centeredGridWidthMm) / 2;
-        var startXmm = centerHorizontally
-          ? Math.max(sideMarginMm, centeredStartXmm)
-          : sideMarginMm;
-        var x = (startXmm + col * (widthMm + gapMm)) * pxPerMm;
-        var y = (gapMm + row * (heightMm + detailBandMm + gapMm)) * pxPerMm;
-        var heightPx = heightMm * pxPerMm;
+        var startXmm = centerHorizontally ? Math.max(sideMarginMm, centeredStartXmm) : sideMarginMm;
+        var x = startXmm + col * (widthMm + gapMm);
+        var y = gapMm + row * (heightMm + detailBandMm + gapMm);
         var patternUnits = 0;
         for (var i = 0; i < pattern.length; i++) patternUnits += Number(pattern.charAt(i));
-        var moduleWidth = widthPx / patternUnits;
+        var moduleWidth = widthMm / patternUnits;
         var detailFont = detailsMode ? detailFonts[n] : 0;
         var detailHeight = detailsMode ? detailFont * 1.2 : 0;
-        var codeTextHeight = heightPx * 0.20;
-        var innerGap = heightPx * 0.025;
-        // Keep the barcode's full configured height independent of detail text.
-        var barHeight = heightPx - codeTextHeight - innerGap;
-        var barY = y + maxDetailHeightPx + (detailsMode ? detailInnerGapPx : 0);
+        var codeTextHeight = heightMm * 0.20;
+        var innerGap = heightMm * 0.025;
+        var barHeight = heightMm - codeTextHeight - innerGap;
+        var barY = y + maxDetailHeightPx / pxPerMm + (detailsMode ? detailInnerGapPx / pxPerMm : 0);
         var cursor = x;
         for (var j = 0; j < pattern.length; j++) {
           var segment = Number(pattern.charAt(j)) * moduleWidth;
-          if (j % 2 === 0) ctx.fillRect(cursor, barY, segment, barHeight);
+          if (j % 2 === 0) parts.push('<rect x="' + cursor.toFixed(4) + '" y="' + barY.toFixed(4) + '" width="' + segment.toFixed(4) + '" height="' + barHeight.toFixed(4) + '" fill="#000"/>');
           cursor += segment;
         }
-
         if (detailsMode) {
-          ctx.font = '600 ' + detailFont + 'px Arial, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'bottom';
-          ctx.fillText(item.details, x + widthPx / 2, y + maxDetailHeightPx);
-          ctx.textBaseline = 'middle';
+          parts.push('<text x="' + (x + widthMm / 2).toFixed(4) + '" y="' + (y + maxDetailHeightPx / pxPerMm).toFixed(4) + '" text-anchor="middle" font-family="Arial, sans-serif" font-size="' + (detailFont / pxPerMm).toFixed(4) + '" font-weight="600" fill="#000">' + escapeXml(item.details) + '</text>');
         }
-        var codeFont = fitFont(item.barcode, Math.max(10, Math.min(38, codeTextHeight * 0.62)), widthPx * 0.94);
-        ctx.font = '500 ' + codeFont + 'px Arial, sans-serif';
-        ctx.fillText(item.barcode, x + widthPx / 2, barY + heightPx - codeTextHeight / 2, widthPx * 0.94);
+        var codeFont = fitFont(item.barcode, Math.max(10, Math.min(38, codeTextHeight * pxPerMm * 0.62)), widthPx * 0.94);
+        var codeY = barY + heightMm - codeTextHeight / 2;
+        parts.push('<text x="' + (x + widthMm / 2).toFixed(4) + '" y="' + codeY.toFixed(4) + '" text-anchor="middle" dominant-baseline="middle" font-family="Arial, sans-serif" font-size="' + (codeFont / pxPerMm).toFixed(4) + '" font-weight="500" fill="#000">' + escapeXml(item.barcode) + '</text>');
       }
-      if (!(detailsMode && tokens.length % 2 !== 0)) {
-        status.textContent = requested + ' sticker' + (requested === 1 ? '' : 's') + ' · A4 · 300 DPI';
-      }
+      svg.innerHTML = parts.join('');
+      if (!(detailsMode && tokens.length % 2 !== 0)) status.textContent = requested + ' sticker' + (requested === 1 ? '' : 's') + ' · A4 · Vector SVG';
       return true;
     }
 
     ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerSideMargin', 'stickerDetails', 'stickerCenterHorizontally']
-      .forEach(function (id) {
-        $sticker(id).addEventListener('input', drawStickerPage);
-        $sticker(id).addEventListener('change', drawStickerPage);
-      });
-    [
-      ['stickerWidth', 'stickerWidthRange'],
-      ['stickerHeight', 'stickerHeightRange'],
-      ['stickerCount', 'stickerCountRange'],
-      ['stickerGap', 'stickerGapRange'],
-      ['stickerSideMargin', 'stickerSideMarginRange']
-    ].forEach(function (pair) {
-      var numberInput = $sticker(pair[0]);
-      var rangeInput = $sticker(pair[1]);
-      numberInput.addEventListener('input', function () {
-        var value = Number(numberInput.value);
-        if (numberInput.value !== '' && isFinite(value)) {
-          rangeInput.value = String(Math.min(Number(rangeInput.max), Math.max(Number(rangeInput.min), value)));
-        }
-      });
-      rangeInput.addEventListener('input', function () {
-        numberInput.value = rangeInput.value;
-        drawStickerPage();
-      });
+      .forEach(function (id) { $sticker(id).addEventListener('input', drawStickerPage); $sticker(id).addEventListener('change', drawStickerPage); });
+    [['stickerWidth', 'stickerWidthRange'], ['stickerHeight', 'stickerHeightRange'], ['stickerCount', 'stickerCountRange'], ['stickerGap', 'stickerGapRange'], ['stickerSideMargin', 'stickerSideMarginRange']].forEach(function (pair) {
+      var numberInput = $sticker(pair[0]); var rangeInput = $sticker(pair[1]);
+      numberInput.addEventListener('input', function () { var value = Number(numberInput.value); if (numberInput.value !== '' && isFinite(value)) rangeInput.value = String(Math.min(Number(rangeInput.max), Math.max(Number(rangeInput.min), value))); });
+      rangeInput.addEventListener('input', function () { numberInput.value = rangeInput.value; drawStickerPage(); });
     });
     $sticker('stickerPrintBtn').addEventListener('click', function () {
       if (!drawStickerPage()) return;
-      var image = canvas.toDataURL('image/png');
+      var svgMarkup = new XMLSerializer().serializeToString(svg);
       var printWindow = window.open('', '_blank');
       if (!printWindow) { toast('Allow pop-ups to print the A4 sheet.', true); return; }
       printWindow.document.open();
       printWindow.document.write('<!doctype html><html><head><title>Sticker Printing</title>' +
-        '<style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;width:210mm;height:297mm}' +
-        'img{display:block;width:210mm;height:297mm}</style></head><body>' +
-        '<img src="' + image + '" onload="window.focus();window.print();"></body></html>');
+        '<style>@page{size:A4 portrait;margin:0}html,body{margin:0;padding:0;width:210mm;height:297mm}svg{display:block;width:210mm;height:297mm}</style></head><body>' +
+        svgMarkup + '<script>window.onload=function(){window.focus();window.print();};<\/script></body></html>');
       printWindow.document.close();
     });
     drawStickerPage();

@@ -3435,7 +3435,7 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
 .sticker-control-row button { min-width:90px; height:32px; padding:0 10px; }
 .sticker-controls input:disabled { opacity:.4; }
 .sticker-preview-wrap { display:flex; justify-content:center; align-items:flex-start; max-height:72vh; overflow:auto; padding:8px; background:#e8e9ec; border-radius:8px; }
-#stickerCanvas { display:block; width:auto; max-width:100%; height:auto; max-height:70vh; aspect-ratio:2480 / 3508; object-fit:contain; background:#fff; box-shadow:0 1px 5px rgba(0,0,0,.18); }
+#stickerCanvas { display:block; width:auto; max-width:100%; height:auto; max-height:70vh; aspect-ratio:210 / 297; background:#fff; box-shadow:0 1px 5px rgba(0,0,0,.18); }
 #stickerStatus { min-height:16px; margin-top:7px; }
 @media(max-width:600px) {
   .sticker-setting { grid-template-columns:100px minmax(0,1fr) 44px; gap:6px; }
