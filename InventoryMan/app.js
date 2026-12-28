@@ -5028,11 +5028,20 @@
       var newLine = { barcode: barcode, qty: String(qty), dates: [] };
       if (hasPrice) newLine.price = String(price);
 
-      var existingIndex = doc.lines.findIndex(function (line) {
+      var existingLine = doc.lines.find(function (line) {
         return String(line && line.barcode || '').trim().toLowerCase() === barcode.toLowerCase();
       });
-      if (existingIndex >= 0) doc.lines.splice(existingIndex, 1);
-      doc.lines.unshift(newLine);
+      if (existingLine) {
+        // Merge duplicate imports into the existing SPRS row instead of replacing it.
+        // This also accumulates repeated barcodes encountered later in the clipboard.
+        var existingQty = Number(String(existingLine.qty == null ? '' : existingLine.qty).replace(/,/g, ''));
+        if (!Number.isFinite(existingQty) || existingQty < 0) existingQty = 0;
+        existingLine.qty = String(existingQty + qty);
+        // Keep existing dates and other row metadata; update price only when supplied.
+        if (hasPrice) existingLine.price = String(price);
+      } else {
+        doc.lines.unshift(newLine);
+      }
       importedBarcodes[barcode] = true;
       imported++;
     });
