@@ -3131,7 +3131,7 @@
       var count = Math.max(1, Math.floor(Number(countInput.value) || 1));
       var layout = $sticker('stickerLayout').value;
       var gapMm = Number($sticker('stickerGap').value);
-      var leftMarginMm = Number($sticker('stickerLeftMargin').value);
+      var sideMarginMm = Number($sticker('stickerSideMargin').value);
       var centerHorizontally = $sticker('stickerCenterHorizontally').checked;
       var status = $sticker('stickerStatus');
       countInput.disabled = detailsMode;
@@ -3157,8 +3157,8 @@
 
       if (!isFinite(widthMm) || !isFinite(heightMm) || widthMm < 5 || heightMm < 5 ||
           widthMm > 200 || heightMm > 100 || !isFinite(gapMm) || gapMm < 0 || gapMm > 50 ||
-          !isFinite(leftMarginMm) || leftMarginMm < 0 || leftMarginMm > 100) {
-        status.textContent = 'Invalid size, gap, or left margin.';
+          !isFinite(sideMarginMm) || sideMarginMm < 0 || sideMarginMm > 100) {
+        status.textContent = 'Invalid size, gap, or side margin.';
         return false;
       }
 
@@ -3168,8 +3168,8 @@
         return false;
       }
 
-      // Keep the right, top, and bottom margins tied to Gap; left margin is independent.
-      var availableWidth = pageWidthMm - leftMarginMm - gapMm;
+      // Apply the side margin equally to the left and right page edges. Gap remains the sticker spacing and top/bottom margin.
+      var availableWidth = pageWidthMm - 2 * sideMarginMm;
       var requested = detailsMode ? stickers.length : count;
       var widthPx = widthMm * pxPerMm;
       var detailFonts = detailsMode ? stickers.map(function (item) {
@@ -3204,9 +3204,10 @@
           ? Math.min(requested, maxCols)
           : Math.ceil(requested / maxRows);
         var centeredGridWidthMm = centeredColumns * widthMm + Math.max(0, centeredColumns - 1) * gapMm;
+        var centeredStartXmm = (pageWidthMm - centeredGridWidthMm) / 2;
         var startXmm = centerHorizontally
-          ? (pageWidthMm - centeredGridWidthMm) / 2
-          : leftMarginMm;
+          ? Math.max(sideMarginMm, centeredStartXmm)
+          : sideMarginMm;
         var x = (startXmm + col * (widthMm + gapMm)) * pxPerMm;
         var y = (gapMm + row * (heightMm + detailBandMm + gapMm)) * pxPerMm;
         var heightPx = heightMm * pxPerMm;
@@ -3244,7 +3245,7 @@
       return true;
     }
 
-    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerLeftMargin', 'stickerDetails', 'stickerCenterHorizontally']
+    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerSideMargin', 'stickerDetails', 'stickerCenterHorizontally']
       .forEach(function (id) {
         $sticker(id).addEventListener('input', drawStickerPage);
         $sticker(id).addEventListener('change', drawStickerPage);
@@ -3254,7 +3255,7 @@
       ['stickerHeight', 'stickerHeightRange'],
       ['stickerCount', 'stickerCountRange'],
       ['stickerGap', 'stickerGapRange'],
-      ['stickerLeftMargin', 'stickerLeftMarginRange']
+      ['stickerSideMargin', 'stickerSideMarginRange']
     ].forEach(function (pair) {
       var numberInput = $sticker(pair[0]);
       var rangeInput = $sticker(pair[1]);
