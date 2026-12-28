@@ -2972,7 +2972,6 @@
     expiryTab: '◷',
     inventoryTab: '▤',
     stockTab: '▦',
-    receiveTab: '↓',
     sprsTab: '▣',
     cashClosingTab: 'ر',
     stickerPrintingTab: '▥'
@@ -5817,7 +5816,6 @@
     'expiryTab',
     'inventoryTab',
     'stockTab',
-    'receiveTab',
     'sprsTab',
     'cashClosingTab',
     'stickerPrintingTab'
