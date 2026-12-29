@@ -2784,6 +2784,7 @@
   var expiryRange = 'daily';
   var expiryVendorFilter = '';
   var expiryReturnabilityFilter = '';
+  var expiryCategoryFilter = '';
 
   function vendorFilterOptions() {
     var select = $('expiryVendorFilter');
@@ -2826,6 +2827,24 @@
       if (availableReturnability[String(expiryReturnabilityFilter)]) returnSelect.value = String(expiryReturnabilityFilter);
       else { expiryReturnabilityFilter = ''; returnSelect.value = ''; }
     }
+
+    var categorySelect = $('expiryCategoryFilter');
+    if (categorySelect) {
+      var availableCategories = {};
+      S.rows.forEach(function (row) {
+        var info = storeMasterInfo(row);
+        if (info.categoryId) availableCategories[info.categoryId] = true;
+      });
+      var categories = S.master && !Array.isArray(S.master) ? (S.master.categories || {}) : {};
+      var categoryIds = Object.keys(availableCategories).sort(function (a, b) {
+        return String(categories[a] || ('Category ' + a)).localeCompare(String(categories[b] || ('Category ' + b)), undefined, { numeric: true, sensitivity: 'base' });
+      });
+      categorySelect.innerHTML = '<option value="">All Categories</option>' + categoryIds.map(function (id) {
+        return '<option value="' + esc(id) + '">' + esc(categories[id] || ('Category ' + id)) + '</option>';
+      }).join('');
+      if (availableCategories[String(expiryCategoryFilter)]) categorySelect.value = String(expiryCategoryFilter);
+      else { expiryCategoryFilter = ''; categorySelect.value = ''; }
+    }
   }
 
   function matchesExpiryVendor(row) {
@@ -2836,6 +2855,10 @@
     if (expiryReturnabilityFilter) {
       var info = storeMasterInfo(row);
       if (!info.returnabilityId || String(info.returnabilityId) !== String(expiryReturnabilityFilter)) return false;
+    }
+    if (expiryCategoryFilter) {
+      var categoryInfo = storeMasterInfo(row);
+      if (!categoryInfo.categoryId || String(categoryInfo.categoryId) !== String(expiryCategoryFilter)) return false;
     }
     return true;
   }
@@ -2980,6 +3003,10 @@
   });
   $('expiryReturnabilityFilter').addEventListener('change', function () {
     expiryReturnabilityFilter = this.value;
+    renderExpiry();
+  });
+  $('expiryCategoryFilter').addEventListener('change', function () {
+    expiryCategoryFilter = this.value;
     renderExpiry();
   });
 
