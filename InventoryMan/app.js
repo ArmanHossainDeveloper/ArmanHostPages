@@ -1593,7 +1593,7 @@
     render();
   }
 
-  function storeCardMarkup(r, i) {
+  function storeCardMarkup(r, i, showProductImage) {
     var v = vendorInfo(r.b) || [];
     var vendorCode = v[0] == null ? '' : String(v[0]);
     var vendorNameText = v[1] == null ? '' : String(v[1]);
@@ -1608,7 +1608,10 @@
     // can render any product cards.
     var hasPrice = r.p != null && String(r.p).trim() !== '';
 
-    return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '" data-vkey="' + esc(storeRowKey(r, i)) + '">' +
+    var imageRow = showProductImage
+      ? '<div class="search-card-image-row"><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(r.b || '')) + '" alt="Product image" loading="lazy" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-empty\')"></div>'
+      : '';
+    return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '" data-vkey="' + esc(storeRowKey(r, i)) + '">' + imageRow +
       '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(r.b || '') + '</span>' +
       (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '</div>' +
       '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(sku(r.b), details(r.b))) + '</div>' +
@@ -1796,7 +1799,7 @@
     var html = '<div class="store-virtual-spacer" aria-hidden="true" style="height:' + prefix[start] + 'px"></div>';
     for (var i = start; i < end; i++) {
       var entry = storeDisplayRows[i];
-      html += storeCardMarkup(entry.row, entry.index);
+      html += storeCardMarkup(entry.row, entry.index, true);
     }
     html += '<div class="store-virtual-spacer" aria-hidden="true" style="height:' + Math.max(0, prefix[storeDisplayRows.length] - prefix[end]) + 'px"></div>';
     host.innerHTML = html;
@@ -2566,7 +2569,7 @@
     }
     $('searchEmpty').classList.add('hidden');
     host.innerHTML = rows.map(function (entry) {
-      return storeCardMarkup(entry.row, entry.index);
+      return storeCardMarkup(entry.row, entry.index, true);
     }).join('');
   }
 
@@ -4562,6 +4565,7 @@
         var checkKey = sprsItemCheckKey(doc, line);
         var isChecked = !!sprsCheckedItems[checkKey];
         return '<article class="store-item-card expanded sprs-item-card' + (isChecked ? ' sprs-item-checked' : '') + '" data-sprs-edit-line="' + i + '" data-sprs-check-key="' + esc(checkKey) + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
+          '<div class="search-card-image-row"><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(code || '')) + '" alt="Product image" loading="lazy" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-empty\')"></div>' +
           '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '<input class="sprs-item-check" type="checkbox" aria-label="Mark item checked"' + (isChecked ? ' checked' : '') + '></div>' +
           (sprsRenderBarcodeVisible ? '<div class="store-card-row sprs-generated-barcode-row">' + code128SvgMarkup(code, 'sprs-generated-barcode-svg') + '</div>' : '') +
           '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(info ? info.sku : '', info ? info.details : '')) + '</div>' +

@@ -3448,3 +3448,28 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
 @media print {
   @page { size:A4 portrait; margin:0; }
 }
+
+/* Search results: product image row above the barcode. */
+#searchRows .search-card-image-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 72px;
+  max-height: 132px;
+  margin-bottom: 7px;
+  overflow: hidden;
+  border-radius: 7px;
+  background: var(--bg, #f5f5f5);
+}
+#searchRows .search-card-image-row img,
+#rows .search-card-image-row img,
+#sprsLines .search-card-image-row img {
+  display: block;
+  width: 100%;
+  max-height: 132px;
+  object-fit: contain;
+}
+.search-card-image-row.is-empty {
+  display: none;
+}
