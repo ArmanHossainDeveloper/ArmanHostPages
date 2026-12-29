@@ -3334,11 +3334,12 @@
     });
     select.innerHTML = '<option value="">All categories</option>' +
       '<option value="__uncategorized__">Uncategorized</option>' +
+      '<option value="__unrecognized__">Unrecognized</option>' +
       values.map(function (id) {
         return '<option value="' + esc(id) + '">' + esc((master.categories || {})[id] || ('Category ' + id)) + '</option>';
       }).join('');
-    select.value = expirySubmissionCategory === '__uncategorized__'
-      ? '__uncategorized__'
+    select.value = (expirySubmissionCategory === '__unrecognized__' || expirySubmissionCategory === '__uncategorized__')
+      ? expirySubmissionCategory
       : (ids[expirySubmissionCategory] ? expirySubmissionCategory : '');
     expirySubmissionCategory = select.value;
   }
@@ -3350,7 +3351,9 @@
     }
     populateExpirySubmissionCategories();
     expirySubmissionRows = S.rows.filter(function (row) {
-      // Exclude products with no valid expiry date before applying category.
+      // Unrecognized deliberately includes every barcode, with or without a valid expiry date.
+      if (expirySubmissionCategory === '__unrecognized__') return true;
+      // Other views contain only products with a valid expiry date.
       if (!expirySubmissionLatestDate(row)) return false;
       if (!expirySubmissionCategory) return true;
       if (expirySubmissionCategory === '__uncategorized__') return !expirySubmissionCategoryId(row);
@@ -3591,6 +3594,32 @@
 
     } catch (error) {
       toast('Could not copy JSON. Please allow clipboard access.', true);
+    }
+  });
+
+  $('expirySubmissionCopyBarcodesBtn').addEventListener('click', async function () {
+    var barcodes = expirySubmissionRows
+      .map(function (row) { return String(row && row.b || '').trim(); })
+      .filter(Boolean);
+    var text = barcodes.join('\n');
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        var textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        var copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        if (!copied) throw new Error('Clipboard copy was not successful.');
+      }
+      toast('Copied ' + barcodes.length + ' barcode' + (barcodes.length === 1 ? '' : 's') + '.');
+    } catch (error) {
+      toast('Could not copy barcodes. Please allow clipboard access.', true);
     }
   });
 

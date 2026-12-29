@@ -1621,6 +1621,15 @@
   border-radius: 8px;
   background: var(--card);
 }
+.expiry-submission-copy-actions {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+.expiry-submission-copy-actions .expiry-submission-copy-json-btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .expiry-submission-copy-json-btn {
   display: inline-flex;
   align-items: center;
