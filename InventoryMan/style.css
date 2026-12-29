@@ -2566,7 +2566,7 @@ body:has(#appView.search-results-mode) { height: 100dvh; }
   display: flex; align-items: center; justify-content: center;
 }
 .search-detail-image img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.search-detail-image.is-empty::after { content: 'Image unavailable'; color: #7b8492; font-size: 12px; }
+
 .search-detail-price-row {
   display: flex; align-items: center; gap: 12px; min-width: 0;
   padding: 0; margin-bottom: 2px;
@@ -3705,3 +3705,224 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
   }
 }
 
+
+
+/* Stable image slots: show a fallback immediately, then reveal lazy-loaded images. */
+.search-card-image-row,
+.expiry-card-image-row,
+.search-detail-image {
+  position: relative;
+  overflow: hidden;
+}
+.search-card-image-row .image-fallback,
+.expiry-card-image-row .image-fallback,
+.search-detail-image .image-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  color: #7b8492;
+  font-size: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+.search-card-image-row img,
+.expiry-card-image-row img,
+.search-detail-image img {
+  opacity: 0;
+  transition: opacity .12s ease;
+}
+.search-card-image-row.image-loaded .image-fallback,
+.expiry-card-image-row.image-loaded .image-fallback,
+.search-detail-image.image-loaded .image-fallback {
+  display: none;
+}
+.search-card-image-row.image-loaded img,
+.expiry-card-image-row.image-loaded img,
+.search-detail-image.image-loaded img {
+  opacity: 1;
+}
+.search-card-image-row.image-error img,
+.expiry-card-image-row.image-error img,
+.search-detail-image.image-error img {
+  display: none;
+}
+
+
+/* Shared product-image behavior for every tab: never collapse the image slot. */
+.image-slot {
+  display: flex !important;
+  position: relative;
+  visibility: visible !important;
+  overflow: hidden;
+}
+.image-slot .image-fallback {
+  display: flex !important;
+  visibility: visible !important;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: inherit;
+  text-align: center;
+  pointer-events: none;
+}
+.image-slot.image-loaded .image-fallback {
+  display: none !important;
+}
+.image-slot img {
+  display: block;
+  max-width: 100%;
+}
+.image-slot.image-pending img {
+  opacity: 0;
+}
+.image-slot.image-loaded img {
+  opacity: 1;
+}
+.image-slot.image-error img {
+  display: none !important;
+}
+
+
+/* Fix My Store and SPRS image slots: Search had a min-height, but these
+   virtualized lists did not, so pending lazy images could collapse to zero. */
+#rows .image-slot,
+#sprsLines .image-slot,
+#searchRows .image-slot {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 76px;
+  height: 100px;
+  max-height: 100px;
+  margin: 0 0 7px;
+  padding: 0;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg, #f5f5f5);
+  border-radius: 7px;
+}
+#rows .image-slot img,
+#sprsLines .image-slot img,
+#searchRows .image-slot img {
+  width: 100%;
+  height: 100%;
+  max-height: 100px;
+  object-fit: contain;
+}
+#rows .image-slot .image-fallback,
+#sprsLines .image-slot .image-fallback,
+#searchRows .image-slot .image-fallback {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  height: auto;
+  z-index: 1;
+}
+#rows .image-slot.image-loaded .image-fallback,
+#sprsLines .image-slot.image-loaded .image-fallback,
+#searchRows .image-slot.image-loaded .image-fallback {
+  display: none !important;
+}
+@media (min-width: 601px) {
+  #rows .store-item-card > .image-slot,
+  #sprsLines .store-item-card > .image-slot {
+    width: 132px;
+    min-height: 100px;
+    height: 100px;
+    max-height: 100px;
+    margin: 0;
+  }
+}
+@media (max-width: 600px) {
+  #rows .store-item-card > .image-slot,
+  #sprsLines .store-item-card > .image-slot {
+    min-height: 76px;
+    height: 100px;
+  }
+}
+
+
+/* Definitive fallback for virtualized My Store and SPRS image slots.
+   The label is rendered by the holder itself, not by an absolutely-positioned
+   child span, so it is present immediately even before lazy image requests run. */
+#rows .store-item-card > .image-slot,
+#sprsLines .sprs-item-card > .image-slot,
+#sprsLines .store-item-card > .image-slot {
+  display: flex !important;
+  position: relative !important;
+  visibility: visible !important;
+  box-sizing: border-box !important;
+  min-width: 0;
+  min-height: 100px !important;
+  height: 100px !important;
+  max-height: 100px !important;
+  overflow: hidden !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: var(--bg, #f4f5f7) !important;
+  border: 1px solid var(--line, #dde1e8);
+  border-radius: 7px;
+}
+#rows .store-item-card > .image-slot::after,
+#sprsLines .sprs-item-card > .image-slot::after,
+#sprsLines .store-item-card > .image-slot::after {
+  content: "Image Unavailable";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  color: #7b8492;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+#rows .store-item-card > .image-slot.image-loaded::after,
+#sprsLines .sprs-item-card > .image-slot.image-loaded::after,
+#sprsLines .store-item-card > .image-slot.image-loaded::after {
+  content: none;
+  display: none;
+}
+#rows .store-item-card > .image-slot > .image-fallback,
+#sprsLines .sprs-item-card > .image-slot > .image-fallback,
+#sprsLines .store-item-card > .image-slot > .image-fallback {
+  display: none !important;
+}
+#rows .store-item-card > .image-slot > img,
+#sprsLines .sprs-item-card > .image-slot > img,
+#sprsLines .store-item-card > .image-slot > img {
+  position: relative;
+  z-index: 1;
+  display: block !important;
+  width: 100%;
+  height: 100%;
+  max-height: 100px;
+  object-fit: contain;
+  opacity: 0;
+}
+#rows .store-item-card > .image-slot.image-loaded > img,
+#sprsLines .sprs-item-card > .image-slot.image-loaded > img,
+#sprsLines .store-item-card > .image-slot.image-loaded > img {
+  opacity: 1;
+}
+#rows .store-item-card > .image-slot.image-error > img,
+#sprsLines .sprs-item-card > .image-slot.image-error > img,
+#sprsLines .store-item-card > .image-slot.image-error > img {
+  display: none !important;
+}
+@media (min-width: 601px) {
+  #rows .store-item-card > .image-slot,
+  #sprsLines .sprs-item-card > .image-slot,
+  #sprsLines .store-item-card > .image-slot {
+    width: 132px !important;
+    min-width: 132px !important;
+    margin: 0 !important;
+  }
+}

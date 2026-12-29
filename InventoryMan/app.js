@@ -1608,9 +1608,7 @@
     // can render any product cards.
     var hasPrice = r.p != null && String(r.p).trim() !== '';
 
-    var imageRow = showProductImage
-      ? '<div class="search-card-image-row"><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(r.b || '')) + '" alt="Product image" loading="lazy" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-empty\')"></div>'
-      : '';
+    var imageRow = '<div class="search-card-image-row image-slot image-pending"><span class="image-fallback">Image Unavailable</span><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(r.b || '')) + '" alt="Product image" loading="lazy" decoding="async" fetchpriority="low" onload="this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-loaded\')" onerror="this.style.display=\'none\';this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-error\')"></div>';
     return '<article class="store-item-card expanded' + stateClass + '" data-i="' + i + '" data-vkey="' + esc(storeRowKey(r, i)) + '">' + imageRow +
       '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(r.b || '') + '</span>' +
       (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '</div>' +
@@ -2593,7 +2591,7 @@
     var expiryText = formatExpiryList(row.x);
     var notesText = row.n == null ? '' : String(row.n);
     $('searchDetailsContent').innerHTML =
-      '<div class="search-detail-image"><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(row.b || '')) + '" alt="Product image" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-empty\')"></div>' +
+      '<div class="search-detail-image image-slot image-pending"><span class="image-fallback">Image Unavailable</span><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(row.b || '')) + '" alt="Product image" loading="lazy" decoding="async" fetchpriority="low" onload="this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-loaded\')" onerror="this.style.display=\'none\';this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-error\')"></div>' +
       '<div class="search-detail-price-row">' + searchBarcodeMarkup(row.b || '') +
       '<strong class="search-detail-price">' + esc(priceText) + '</strong></div>' +
       '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(sku(row.b), details(row.b))) + '</div>' +
@@ -2959,7 +2957,7 @@
     var returnability = returnabilityName(row.b);
     var vendorLine = [vendor, returnability].filter(Boolean).join(' — ');
     return '<article class="expiry-item-card" role="button" tabindex="0" data-expiry-card="' + options.index + '">' +
-      '<div class="expiry-card-image-row"><img src="' + imageUrl + '" alt="" loading="lazy" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-empty\')"></div>' +
+      '<div class="expiry-card-image-row image-slot image-pending"><span class="image-fallback">Image Unavailable</span><img src="' + imageUrl + '" alt="" loading="lazy" decoding="async" fetchpriority="low" onload="this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-loaded\')" onerror="this.style.display=\'none\';this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-error\')"></div>' +
       '<div class="expiry-card-barcode">' + esc(options.barcode || row.b || '') + '</div>' +
       '<div class="expiry-card-name">' + esc(name) + '</div>' +
       (vendorLine ? '<div class="expiry-card-vendor">' + esc(vendorLine) + '</div>' : '') +
@@ -4592,7 +4590,7 @@
         var checkKey = sprsItemCheckKey(doc, line);
         var isChecked = !!sprsCheckedItems[checkKey];
         return '<article class="store-item-card expanded sprs-item-card' + (isChecked ? ' sprs-item-checked' : '') + '" data-sprs-edit-line="' + i + '" data-sprs-check-key="' + esc(checkKey) + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
-          '<div class="search-card-image-row"><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(code || '')) + '" alt="Product image" loading="lazy" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-empty\')"></div>' +
+          '<div class="search-card-image-row image-slot image-pending"><span class="image-fallback">Image Unavailable</span><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(code || '')) + '" alt="Product image" loading="lazy" decoding="async" fetchpriority="low" onload="this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-loaded\')" onerror="this.style.display=\'none\';this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-error\')"></div>' +
           '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '<input class="sprs-item-check" type="checkbox" aria-label="Mark item checked"' + (isChecked ? ' checked' : '') + '></div>' +
           (sprsRenderBarcodeVisible ? '<div class="store-card-row sprs-generated-barcode-row">' + code128SvgMarkup(code, 'sprs-generated-barcode-svg') + '</div>' : '') +
           '<div class="store-card-row store-card-row-2">' + esc(joinWithDash(info ? info.sku : '', info ? info.details : '')) + '</div>' +
