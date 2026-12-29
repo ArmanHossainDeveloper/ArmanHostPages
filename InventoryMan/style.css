@@ -564,6 +564,42 @@
     background: var(--hl);
   }
 
+
+  @media (min-width: 601px) {
+    .expiry-card-list {
+      gap: 10px;
+    }
+
+    .expiry-item-card {
+      display: grid;
+      grid-template-columns: 132px minmax(0, 1fr);
+      grid-template-areas:
+        "image barcode"
+        "image name"
+        "image vendor"
+        "image dates"
+        "image meta";
+      align-content: center;
+      align-items: center;
+      column-gap: 16px;
+      row-gap: 3px;
+      min-height: 124px;
+      padding: 12px 14px;
+    }
+
+    .expiry-card-image-row {
+      grid-area: image;
+      height: 100px;
+      margin: 0;
+    }
+
+    .expiry-card-barcode { grid-area: barcode; }
+    .expiry-card-name { grid-area: name; }
+    .expiry-card-vendor { grid-area: vendor; }
+    .expiry-card-dates { grid-area: dates; margin-top: 1px; }
+    .expiry-card-meta { grid-area: meta; }
+  }
+
   @media (max-width: 600px) {
     .app-shell {
       display: block;
