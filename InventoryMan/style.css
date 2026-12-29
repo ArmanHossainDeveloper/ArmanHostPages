@@ -3618,3 +3618,70 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
     .expiry-card-meta { grid-area: meta; }
   }
 
+/* Shared desktop card layout for My Store, Search, and SPRS. */
+@media (min-width: 601px) {
+  .store-item-card {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    grid-template-areas:
+      "image barcode"
+      "image details"
+      "image vendor"
+      "image category"
+      "image expiry"
+      "image notes"
+      "image generated"
+      "image existing"
+      "image quantity"
+      "image qtybarcode";
+    align-content: center;
+    align-items: start;
+    column-gap: 16px;
+    row-gap: 3px;
+    min-height: 124px;
+    padding: 12px 14px;
+    text-align: left;
+  }
+
+  .store-item-card > .search-card-image-row {
+    grid-area: image;
+    width: 132px;
+    min-height: 100px;
+    max-height: 100px;
+    height: 100px;
+    margin: 0;
+    align-self: center;
+  }
+
+  .store-item-card > .store-card-row {
+    justify-self: stretch;
+    width: 100%;
+    min-width: 0;
+    text-align: left;
+  }
+
+  .store-item-card > .store-card-row-1 { grid-area: barcode; }
+  .store-item-card > .store-card-row-2 { grid-area: details; }
+  .store-item-card > .store-card-row-3 { grid-area: vendor; }
+  .store-item-card > .store-card-row-4 { grid-area: category; }
+  .store-item-card > .store-card-row-5 { grid-area: expiry; }
+  .store-item-card > .store-card-row-6 { grid-area: notes; }
+
+  .store-item-card > .sprs-generated-barcode-row { grid-area: generated; }
+  .store-item-card > .sprs-store-existing-date { grid-area: existing; }
+  .store-item-card > .sprs-qty-date { grid-area: quantity; }
+  .store-item-card > .sprs-generated-qty-barcode-row { grid-area: qtybarcode; }
+
+  .store-item-card .store-card-row-1 {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    text-align: left;
+  }
+
+  .store-item-card .sprs-item-check {
+    margin-left: auto;
+  }
+}
+
