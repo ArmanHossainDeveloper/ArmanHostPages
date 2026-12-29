@@ -826,6 +826,103 @@
     outline-offset:-1px;
   }
 
+
+  .expiry-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .expiry-item-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    box-shadow: 0 1px 2px rgba(0,0,0,.05);
+    cursor: pointer;
+  }
+
+  .expiry-item-card:hover,
+  .expiry-item-card:focus-visible {
+    border-color: var(--accent);
+    outline: none;
+  }
+
+  .expiry-card-image-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 86px;
+    margin-bottom: 4px;
+    overflow: hidden;
+    border-radius: 7px;
+    background: rgba(127,127,127,.05);
+  }
+
+  .expiry-card-image-row img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .expiry-card-image-row.is-empty {
+    display: none;
+  }
+
+  .expiry-card-barcode {
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .expiry-card-name {
+    color: var(--ok);
+    font-size: 13px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .expiry-card-vendor,
+  .expiry-card-dates,
+  .expiry-card-meta {
+    font-size: 13px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .expiry-card-dates {
+    margin-top: 2px;
+  }
+
+  .expiry-card-date-separator {
+    opacity: .55;
+    padding: 0 3px;
+  }
+
+  @media (max-width: 600px) {
+    .expiry-item-card {
+      padding: 10px 12px;
+    }
+    .expiry-card-image-row {
+      height: 78px;
+    }
+    .expiry-card-barcode,
+    .expiry-card-name,
+    .expiry-card-vendor,
+    .expiry-card-dates,
+    .expiry-card-meta {
+      font-size: 12px;
+    }
+  }
+
   .expiry-empty { padding:14px 4px; opacity:.7; }
   .expiry-table td { padding:9px 6px; }
   .expiry-table button { padding:6px 10px; }

@@ -2859,13 +2859,16 @@
   }
 
   function renderExpiry() {
-    // Expiry calculations and table DOM are deferred until this tab is visible.
+    // Expiry calculations and card DOM are deferred until this tab is visible.
     if (activeTabId !== 'expiryTab') {
       expiryNeedsRender = true;
       return;
     }
     vendorFilterOptions();
     expiryNeedsRender = false;
+
+    var host = $('expiryList');
+    if (!host) return;
 
     if (expiryRange === 'expired') {
       var recorded = [];
@@ -2881,19 +2884,23 @@
         return String(a.row.b).localeCompare(String(b.row.b)) || String(a.date).localeCompare(String(b.date));
       });
       if (!recorded.length) {
-        $('expiryList').innerHTML = '<div class="expiry-empty">No expired quantities recorded yet.</div>';
+        host.innerHTML = '<div class="expiry-empty">No expired quantities recorded yet.</div>';
         return;
       }
-      $('expiryList').innerHTML = '<table class="expiry-table"><thead><tr><th>Barcode</th><th>Details</th><th>Vendor</th><th>Returnability</th><th>Expiry Date</th><th>Expired Qty</th><th>Action</th></tr></thead><tbody>' +
-        recorded.map(function (item, i) {
-          return '<tr><td>' + esc(item.row.b) + '</td><td>' + esc(details(item.row.b)) + '</td><td>' + esc(vendorName(item.row.b)) + '</td><td>' + esc(returnabilityName(item.row.b)) + '</td><td>' + esc(item.date) + '</td><td>' + esc(item.qty) + '</td>' +
-            '<td><button class="primary" data-expired-remove="' + i + '">Remove</button></td></tr>';
-        }).join('') + '</tbody></table>';
+      host.innerHTML = '<div class="expiry-card-list">' + recorded.map(function (item, i) {
+        return expiryCardMarkup(item.row, {
+          barcode: item.row.b,
+          expiryHtml: '<span class="expiry-overdue">' + esc(item.date) + ' (Expired)</span>',
+          extraHtml: '<div class="expiry-card-meta">Expired quantity: <strong>' + esc(item.qty) + '</strong></div>',
+          index: i,
+          kind: 'expired'
+        });
+      }).join('') + '</div>';
 
-      $('expiryList').querySelectorAll('[data-expired-remove]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          var item = recorded[Number(btn.dataset.expiredRemove)];
-          openItemModal(item.row, 'expiry', item.date);
+      host.querySelectorAll('[data-expiry-card]').forEach(function (card) {
+        card.addEventListener('click', function () {
+          var item = recorded[Number(card.dataset.expiryCard)];
+          if (item) openItemModal(item.row, 'expiry', item.date);
         });
       });
       return;
@@ -2917,28 +2924,48 @@
     });
     items.sort(function (a, b) { return a.dates[0].date - b.dates[0].date; });
     if (!items.length) {
-      $('expiryList').innerHTML = '<div class="expiry-empty">No items expiring in this period.</div>';
+      host.innerHTML = '<div class="expiry-empty">No items expiring in this period.</div>';
       return;
     }
-    $('expiryList').innerHTML = '<table class="expiry-table"><thead><tr><th>Barcode</th><th>Details</th><th>Vendor</th><th>Returnability</th><th>Expiry Dates</th><th>Action</th></tr></thead><tbody>' +
-      items.map(function (item, i) {
-        var dateHtml = item.dates.map(function (x) {
-          var diff = Math.floor((x.date.getTime() - today.getTime()) / 86400000);
-          var cls = diff < 0 ? 'expiry-overdue' : 'expiry-soon';
-          var suffix = diff < 0 ? ' (Expired)' : diff === 0 ? ' (Today)' : '';
-          return '<span class="' + cls + '">' + esc(x.label + suffix) + '</span>';
-        }).join('<br>');
-        return '<tr><td>' + esc(item.row.b) + '</td><td>' + esc(details(item.row.b)) + '</td><td>' + esc(vendorName(item.row.b)) + '</td><td>' + esc(returnabilityName(item.row.b)) + '</td><td>' + dateHtml + '</td>' +
-          '<td><button class="primary" data-expiry-remove="' + i + '">Remove</button></td></tr>';
-      }).join('') + '</tbody></table>';
+    host.innerHTML = '<div class="expiry-card-list">' + items.map(function (item, i) {
+      var dateHtml = item.dates.map(function (x) {
+        var diff = Math.floor((x.date.getTime() - today.getTime()) / 86400000);
+        var cls = diff < 0 ? 'expiry-overdue' : 'expiry-soon';
+        var suffix = diff < 0 ? ' (Expired)' : diff === 0 ? ' (Today)' : '';
+        return '<span class="' + cls + '">' + esc(x.label + suffix) + '</span>';
+      }).join('<span class="expiry-card-date-separator"> · </span>');
+      return expiryCardMarkup(item.row, {
+        barcode: item.row.b,
+        expiryHtml: dateHtml,
+        extraHtml: '',
+        index: i,
+        kind: 'active'
+      });
+    }).join('') + '</div>';
 
-    $('expiryList').querySelectorAll('[data-expiry-remove]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var item = items[Number(btn.dataset.expiryRemove)];
-        var nearestDate = item.dates[0];
-        openItemModal(item.row, 'expiry', nearestDate.label);
+    host.querySelectorAll('[data-expiry-card]').forEach(function (card) {
+      card.addEventListener('click', function () {
+        var item = items[Number(card.dataset.expiryCard)];
+        if (item) openItemModal(item.row, 'expiry', item.dates[0].label);
       });
     });
+  }
+
+  function expiryCardMarkup(row, options) {
+    var imageUrl = 'https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' +
+      encodeURIComponent(String(row.b || ''));
+    var name = details(row.b) || 'Unnamed item';
+    var vendor = vendorName(row.b);
+    var returnability = returnabilityName(row.b);
+    var vendorLine = [vendor, returnability].filter(Boolean).join(' — ');
+    return '<article class="expiry-item-card" role="button" tabindex="0" data-expiry-card="' + options.index + '">' +
+      '<div class="expiry-card-image-row"><img src="' + imageUrl + '" alt="" loading="lazy" onerror="this.style.display=\'none\';this.parentNode.classList.add(\'is-empty\')"></div>' +
+      '<div class="expiry-card-barcode">' + esc(options.barcode || row.b || '') + '</div>' +
+      '<div class="expiry-card-name">' + esc(name) + '</div>' +
+      (vendorLine ? '<div class="expiry-card-vendor">' + esc(vendorLine) + '</div>' : '') +
+      '<div class="expiry-card-dates">' + options.expiryHtml + '</div>' +
+      (options.extraHtml || '') +
+      '</article>';
   }
 
   document.querySelectorAll('.subtab').forEach(function (button) {
