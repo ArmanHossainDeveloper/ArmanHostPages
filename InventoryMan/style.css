@@ -942,8 +942,16 @@
 
   @media (max-width: 700px) {
     .expiry-controls { align-items:stretch; flex-direction:column; }
-    .expiry-vendor-control { margin-left:0; }
-    .expiry-vendor-filter { flex:1; max-width:none; }
+    .expiry-vendor-control {
+      margin-left:0;
+      width:100%;
+      flex-wrap:wrap;
+    }
+    .expiry-vendor-filter {
+      flex:1 1 190px;
+      min-width:0;
+      max-width:none;
+    }
   }
 
 
