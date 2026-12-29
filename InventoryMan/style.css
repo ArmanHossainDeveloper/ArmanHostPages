@@ -875,7 +875,16 @@
   }
 
   .expiry-card-image-row.is-empty {
-    display: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #7b8492;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  .expiry-card-image-row.is-empty::after {
+    content: 'Image Unavailable';
   }
 
   .expiry-card-barcode {
@@ -3570,7 +3579,18 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
   object-fit: contain;
 }
 .search-card-image-row.is-empty {
-  display: none;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  min-height: 72px;
+  color: #7b8492;
+  font-size: 12px;
+  text-align: center;
+  background: rgba(127,127,127,.05);
+}
+
+.search-card-image-row.is-empty::after {
+  content: 'Image Unavailable';
 }
 
   /* Desktop: image on the left, all item details left-aligned on the right. */
