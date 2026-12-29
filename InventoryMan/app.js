@@ -3131,21 +3131,20 @@
       var detailsMode = $sticker('stickerDetails').checked;
       var widthMm = Number($sticker('stickerWidth').value);
       var heightMm = Number($sticker('stickerHeight').value);
-      var countInput = $sticker('stickerCount');
-      var count = Math.max(1, Math.floor(Number(countInput.value) || 1));
       var layout = $sticker('stickerLayout').value;
       var gapMm = Number($sticker('stickerGap').value);
       var sideMarginMm = Number($sticker('stickerSideMargin').value);
       var centerHorizontally = $sticker('stickerCenterHorizontally').checked;
       var status = $sticker('stickerStatus');
-      countInput.disabled = detailsMode;
 
       var tokens = raw.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(function (line) { return line.length > 0; });
       var stickers = [];
       if (detailsMode) {
         for (var k = 0; k + 1 < tokens.length; k += 2) stickers.push({ details: tokens[k], barcode: tokens[k + 1] });
         if (tokens.length % 2 !== 0) status.textContent = 'Add a barcode on the line after the last details value.';
-      } else if (raw.trim()) stickers.push({ details: '', barcode: raw.trim() });
+      } else {
+        tokens.forEach(function (barcode) { stickers.push({ details: '', barcode: barcode }); });
+      }
 
       svg.innerHTML = '<rect x="0" y="0" width="210" height="297" fill="#fff"/>';
       if (!stickers.length) { status.textContent = ''; return false; }
@@ -3160,7 +3159,7 @@
       }
 
       var availableWidth = pageWidthMm - 2 * sideMarginMm;
-      var requested = detailsMode ? stickers.length : count;
+      var requested = stickers.length;
       var widthPx = widthMm * pxPerMm;
       var detailFonts = detailsMode ? stickers.map(function (item) { return fullWidthDetailFont(item.details, widthPx); }) : [];
       var maxDetailHeightPx = detailsMode && detailFonts.length ? Math.max.apply(null, detailFonts.map(function (font) { return font * 1.2; })) : 0;
@@ -3175,8 +3174,8 @@
 
       var parts = ['<rect x="0" y="0" width="210" height="297" fill="#fff"/>'];
       for (var n = 0; n < requested; n++) {
-        var item = stickers[detailsMode ? n : 0];
-        var pattern = patterns[detailsMode ? n : 0];
+        var item = stickers[n];
+        var pattern = patterns[n];
         var col = layout === 'horizontal' ? n % maxCols : Math.floor(n / maxRows);
         var row = layout === 'horizontal' ? Math.floor(n / maxCols) : n % maxRows;
         var centeredColumns = layout === 'horizontal' ? Math.min(requested, maxCols) : Math.ceil(requested / maxRows);
@@ -3212,9 +3211,9 @@
       return true;
     }
 
-    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerCount', 'stickerLayout', 'stickerGap', 'stickerSideMargin', 'stickerDetails', 'stickerCenterHorizontally']
+    ['stickerBarcode', 'stickerWidth', 'stickerHeight', 'stickerLayout', 'stickerGap', 'stickerSideMargin', 'stickerDetails', 'stickerCenterHorizontally']
       .forEach(function (id) { $sticker(id).addEventListener('input', drawStickerPage); $sticker(id).addEventListener('change', drawStickerPage); });
-    [['stickerWidth', 'stickerWidthRange'], ['stickerHeight', 'stickerHeightRange'], ['stickerCount', 'stickerCountRange'], ['stickerGap', 'stickerGapRange'], ['stickerSideMargin', 'stickerSideMarginRange']].forEach(function (pair) {
+    [['stickerWidth', 'stickerWidthRange'], ['stickerHeight', 'stickerHeightRange'], ['stickerGap', 'stickerGapRange'], ['stickerSideMargin', 'stickerSideMarginRange']].forEach(function (pair) {
       var numberInput = $sticker(pair[0]); var rangeInput = $sticker(pair[1]);
       numberInput.addEventListener('input', function () { var value = Number(numberInput.value); if (numberInput.value !== '' && isFinite(value)) rangeInput.value = String(Math.min(Number(rangeInput.max), Math.max(Number(rangeInput.min), value))); });
       rangeInput.addEventListener('input', function () { numberInput.value = rangeInput.value; drawStickerPage(); });
