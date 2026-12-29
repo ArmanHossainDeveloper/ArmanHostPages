@@ -3351,8 +3351,12 @@
     }
     populateExpirySubmissionCategories();
     expirySubmissionRows = S.rows.filter(function (row) {
-      // Unrecognized deliberately includes every barcode, with or without a valid expiry date.
-      if (expirySubmissionCategory === '__unrecognized__') return true;
+      // Unrecognized means store barcodes absent from the master product database,
+      // regardless of whether the store row has an expiry date.
+      if (expirySubmissionCategory === '__unrecognized__') {
+        var barcode = String(row && row.b || '').trim();
+        return !!barcode && !masterFind(barcode);
+      }
       // Other views contain only products with a valid expiry date.
       if (!expirySubmissionLatestDate(row)) return false;
       if (!expirySubmissionCategory) return true;
