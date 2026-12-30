@@ -454,6 +454,30 @@
 
     try {
       while (syncQueue.length && navigator.onLine) {
+        // SPRS barcode records are allowed into the batch only when the
+        // barcode is already confirmed in Store, or an earlier Store upsert
+        // in this queue will create it first. This also cleans up stale
+        // queued SPRS records from older versions before they reach batchapi.
+        var localOnlySprsIndexes = [];
+        syncQueue.forEach(function (queuedItem, queuedIndex) {
+          if (!queuedItem || queuedItem.type !== 'sprsBarcode') return;
+          var queuedBarcode = String(queuedItem.payload && queuedItem.payload.barcode || '').trim();
+          if (!queuedBarcode || sprsBarcodeExistsInStoreDatabase(queuedBarcode)) return;
+          var hasEarlierStoreInsert = syncQueue.slice(0, queuedIndex).some(function (earlier) {
+            return earlier && earlier.type === 'upsert' &&
+              String(earlier.payload && earlier.payload.barcode || '').trim().toLowerCase() === queuedBarcode.toLowerCase();
+          });
+          if (!hasEarlierStoreInsert) localOnlySprsIndexes.push(queuedIndex);
+        });
+        for (var localOnlyIndex = localOnlySprsIndexes.length - 1; localOnlyIndex >= 0; localOnlyIndex--) {
+          syncQueue.splice(localOnlySprsIndexes[localOnlyIndex], 1);
+        }
+        if (localOnlySprsIndexes.length) {
+          persistQueue();
+          updateBackgroundActivity();
+        }
+        if (!syncQueue.length) break;
+
         // Always process the queue head in order. Do not skip failed entries.
         var count = Math.min(250, syncQueue.length);
         var sourceBatch = syncQueue.slice(0, count);
@@ -2839,6 +2863,10 @@
 
     S.rows = Array.isArray(res.data) ? res.data.map(normalizeRow) : [];
 
+    // Refresh Store is the explicit boundary for clearing SPRS-only local
+    // records. Until this action, missing-Store barcodes remain in the local
+    // document copy across reloads and server pulls.
+    sprsDiscardLocalOnlyLinesAfterStoreRefresh();
     persist();
     render();
 
@@ -4538,6 +4566,50 @@
     });
     sprsQueueOperation('sprsBarcode', { barcode: barcode, data: JSON.stringify(entries) }, 'barcode_' + barcode);
   }
+  function sprsDiscardLocalOnlyLinesAfterStoreRefresh() {
+    if (!Array.isArray(sprsDocs)) return;
+    sprsDocs.forEach(function (doc) {
+      if (!doc || !Array.isArray(doc.lines)) return;
+      doc.lines = doc.lines.filter(function (line) {
+        return sprsBarcodeExistsInStoreDatabase(line && line.barcode);
+      });
+    });
+    saveSprsDocs();
+    sprsRestoreActiveDoc();
+  }
+
+  function sprsMergeServerDocumentsWithLocalOnlyItems(serverDocs, localDocs) {
+    var localById = {};
+    (Array.isArray(localDocs) ? localDocs : []).forEach(function (doc) {
+      if (doc && doc.id != null) localById[String(doc.id)] = doc;
+    });
+    var merged = (Array.isArray(serverDocs) ? serverDocs : []).map(function (serverDoc) {
+      var localDoc = localById[String(serverDoc.id)];
+      var result = Object.assign({}, serverDoc, { lines: (serverDoc.lines || []).slice() });
+      if (localDoc && Array.isArray(localDoc.lines)) {
+        localDoc.lines.forEach(function (line) {
+          if (!sprsBarcodeExistsInStoreDatabase(line && line.barcode)) {
+            result.lines.push(Object.assign({}, line));
+          }
+        });
+      }
+      return result;
+    });
+    var mergedIds = {};
+    merged.forEach(function (doc) { mergedIds[String(doc.id)] = true; });
+    (Array.isArray(localDocs) ? localDocs : []).forEach(function (localDoc) {
+      if (!localDoc || mergedIds[String(localDoc.id)] || !Array.isArray(localDoc.lines)) return;
+      var localOnlyLines = localDoc.lines.filter(function (line) {
+        return !sprsBarcodeExistsInStoreDatabase(line && line.barcode);
+      }).map(function (line) { return Object.assign({}, line); });
+      if (localOnlyLines.length) {
+        merged.push(Object.assign({}, localDoc, { lines: localOnlyLines }));
+        mergedIds[String(localDoc.id)] = true;
+      }
+    });
+    return merged;
+  }
+
   async function sprsPullFromServer() {
     if (!S.token || !S.user) return;
     var response = await call('api_getSprs', S.token);
@@ -4581,7 +4653,9 @@
       Object.keys(legacyBarcodes).forEach(sprsQueueBarcode);
       return;
     }
-    sprsDocs = restored;
+    // The server only knows Store-backed barcodes. Preserve every local-only
+    // item from the browser's document copy when refreshing the server view.
+    sprsDocs = sprsMergeServerDocumentsWithLocalOnlyItems(restored, sprsDocs);
     saveSprsDocs();
     sprsRestoreActiveDoc();
     sprsRender();
@@ -4599,7 +4673,7 @@
       return '<option value="' + esc(d.id) + '">' + esc(d.name) + '</option>';
     }).join('');
     select.value = docs.some(function (d) { return d.id === sprsActiveDocId; }) ? sprsActiveDocId : '';
-    ['sprsEditDocNameBtn','sprsSubmitDocBtn','sprsDeleteDocBtn','sprsImportClipboardBtn'].forEach(function (id) { var b = $(id); if (b) b.disabled = !sprsActiveDocId; });
+    ['sprsEditDocNameBtn','sprsSubmitDocBtn','sprsDeleteDocBtn','sprsImportClipboardBtn','sprsRemoveLocalItemsBtn'].forEach(function (id) { var b = $(id); if (b) b.disabled = !sprsActiveDocId; });
     var moveButton = $('sprsMoveItemsBtn');
     var activeDoc = docs.find(function (d) { return d.id === sprsActiveDocId; });
     var hasSelectedItems = !!(activeDoc && (activeDoc.lines || []).some(function (line) {
@@ -4674,6 +4748,19 @@
       '</div>';
   }
 
+  // Volatile comparison state: intentionally not persisted to localStorage.
+  var sprsQtyComparison = null;
+  function sprsComparedQty(barcode, currentDocId) {
+    if (!sprsQtyComparison || sprsQtyComparison.currentDocId !== currentDocId) return null;
+    var compareDoc = sprsDocs.find(function (d) { return d.id === sprsQtyComparison.compareDocId; });
+    if (!compareDoc || !Array.isArray(compareDoc.lines)) return null;
+    var key = String(barcode || '').trim().toLowerCase();
+    var matches = compareDoc.lines.filter(function (line) { return String(line.barcode || '').trim().toLowerCase() === key; });
+    if (!matches.length) return null;
+    var total = matches.reduce(function (sum, line) { var n = Number(line.qty != null ? line.qty : line.quantity); return Number.isFinite(n) ? sum + n : sum; }, 0);
+    return { qty: total, documentName: compareDoc.name || 'Comparison document' };
+  }
+
   function sprsRenderEditor() {
     var host = $('sprsEditor');
     if (!host) return;
@@ -4733,6 +4820,7 @@
           '<div class="store-card-row store-card-row-7 sprs-qty-date"><strong>' + esc(line.qty == null ? '' : line.qty) + '</strong><strong> pcs</strong>' +
           (dateText ? '<span> - ' + esc(dateText) + '</span>' : '') +
           '</div>' +
+          (function () { var comparison = sprsComparedQty(code, doc.id); return comparison ? '<div class="store-card-row sprs-compare-qty">Compare qty (' + esc(comparison.documentName) + '): <strong>' + esc(comparison.qty) + ' pcs</strong></div>' : ''; })() +
           (sprsRenderBarcodeVisible ? '<div class="store-card-row sprs-generated-qty-barcode-row">' + code128SvgMarkup(String(line.qty == null ? '' : line.qty).trim().padStart(4, '0'), 'sprs-generated-barcode-svg') + '</div>' : '') +
           '</article>';
       }).join('') : '<div class="sprs-editor-empty"></div>') + '</div>' + sprsSummaryMarkup(lines);  }
@@ -4834,6 +4922,9 @@
     $('sprsEntryPrice').disabled = false;
     $('sprsEntryPrice').value = existingLine && existingLine.price != null ? existingLine.price : '';
     $('sprsEntryQty').value = existingLine ? (existingLine.qty != null ? existingLine.qty : existingLine.quantity || '') : '';
+    var compareQtyEl = $('sprsEntryCompareQty');
+    var comparisonQty = sprsComparedQty(sprsPendingBarcode, doc && doc.id);
+    if (compareQtyEl) { compareQtyEl.textContent = comparisonQty ? 'Compare qty (' + comparisonQty.documentName + '): ' + comparisonQty.qty + ' pcs' : ''; compareQtyEl.classList.toggle('hidden', !comparisonQty); }
     var savedDates = existingLine && Array.isArray(existingLine.dates)
       ? existingLine.dates.slice()
       : (existingLine && existingLine.date ? [existingLine.date] : []);
@@ -5138,7 +5229,7 @@
     Object.keys(selectedBarcodes).forEach(function (key) {
       if (existing[key]) return;
       var barcode = selectedBarcodes[key];
-      doc.lines.unshift({ barcode: barcode, qty: '1', dates: [] });
+      doc.lines.unshift({ barcode: barcode, qty: '', dates: [] });
       existing[key] = true;
       importedBarcodes.push(barcode);
     });
@@ -5755,6 +5846,44 @@
     toast(summary);
   });
 
+  function sprsCloseCompareQtyModal() {
+    var modal = $('sprsCompareQtyModal');
+    if (modal) { modal.classList.add('hidden'); modal.setAttribute('aria-hidden', 'true'); }
+  }
+  function sprsOpenCompareQtyModal() {
+    var current = sprsCollectEditor() || sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!current) return;
+    var list = $('sprsCompareQtyDocumentList');
+    list.innerHTML = '';
+    var docs = sprsDocs.filter(function (d) { return d.id !== current.id; });
+    if (!docs.length) { list.innerHTML = '<div class="sprs-move-empty">No other SPRS documents available.</div>'; }
+    docs.sort(function (a, b) { return String(a.name || '').localeCompare(String(b.name || '')); }).forEach(function (doc) {
+      var button = document.createElement('button'); button.type = 'button'; button.className = 'sprs-move-document';
+      button.setAttribute('data-sprs-compare-document', String(doc.id));
+      var name = document.createElement('span'); name.className = 'sprs-move-document-name'; name.textContent = doc.name || 'Untitled document';
+      var meta = document.createElement('span'); meta.className = 'sprs-move-document-meta'; meta.textContent = (doc.lines || []).length + ' items · ' + sprsTypeLabel(doc.type);
+      button.appendChild(name); button.appendChild(meta); list.appendChild(button);
+    });
+    $('sprsCompareQtyModal').classList.remove('hidden'); $('sprsCompareQtyModal').setAttribute('aria-hidden', 'false');
+  }
+  sprsListen('sprsCompareQtyBtn', 'click', function () {
+    sprsCloseMoreMenu();
+    if (sprsQtyComparison && sprsQtyComparison.currentDocId === sprsActiveDocId) {
+      sprsQtyComparison = null; sprsCloseCompareQtyModal(); sprsRenderEditor(); toast('Quantity comparison closed.'); return;
+    }
+    sprsOpenCompareQtyModal();
+  });
+  sprsListen('sprsCompareQtyDocumentList', 'click', function (e) {
+    var button = e.target.closest('[data-sprs-compare-document]'); if (!button) return;
+    var current = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    var compareId = Number(button.getAttribute('data-sprs-compare-document'));
+    if (!current || !sprsDocs.some(function (d) { return d.id === compareId; })) return;
+    sprsQtyComparison = { currentDocId: current.id, compareDocId: compareId };
+    sprsCloseCompareQtyModal(); sprsRenderEditor(); toast('Quantity comparison enabled.');
+  });
+  sprsListen('sprsCompareQtyModal', 'click', function (e) { if (e.target.closest('[data-sprs-compare-close]')) sprsCloseCompareQtyModal(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') sprsCloseCompareQtyModal(); });
+
   var sprsMoveSourceDoc = null;
   var sprsMoveDestinationDoc = null;
   var sprsMoveSelectedIndexes = [];
@@ -5983,6 +6112,41 @@
     if (e.key === 'Escape' && $('sprsMoveModal') && !$('sprsMoveModal').classList.contains('hidden')) {
       sprsCloseMoveModal();
     }
+  });
+
+  sprsListen('sprsRemoveLocalItemsBtn', 'click', function () {
+    sprsCloseMoreMenu();
+    if (!sprsActiveDocId) return;
+    var doc = sprsCollectEditor() || sprsDocs.find(function (d) {
+      return d.id === sprsActiveDocId && d.type === sprsType;
+    });
+    if (!doc || !Array.isArray(doc.lines)) return;
+
+    var localLines = doc.lines.filter(function (line) {
+      return !sprsBarcodeExistsInStoreDatabase(line && line.barcode);
+    });
+    if (!localLines.length) {
+      toast('There are no local-only items in this document.');
+      return;
+    }
+    if (!confirm('Remove all ' + localLines.length + ' local-only item(s) from this document? Items in the Store database will be kept.')) return;
+
+    var removedBarcodes = Object.create(null);
+    localLines.forEach(function (line) {
+      var barcode = String(line && line.barcode || '').trim();
+      if (barcode) removedBarcodes[barcode] = true;
+    });
+    doc.lines = doc.lines.filter(function (line) {
+      return sprsBarcodeExistsInStoreDatabase(line && line.barcode);
+    });
+    Object.keys(sprsCheckedItems).forEach(function (key) {
+      if (key.indexOf(String(doc.id) + ':') === 0) delete sprsCheckedItems[key];
+    });
+    Object.keys(removedBarcodes).forEach(sprsQueueBarcode);
+    doc.updatedAt = new Date().toLocaleString();
+    saveSprsDocs();
+    sprsRender();
+    toast(localLines.length + ' local-only item(s) removed.');
   });
 
   sprsListen('sprsDeleteDocBtn', 'click', function () {

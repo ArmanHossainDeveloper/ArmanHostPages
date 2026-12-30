@@ -3993,3 +3993,15 @@ body.images-disabled #sprsLines .store-item-card > .image-slot {
 .sprs-vendor-import-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .sprs-vendor-import-meta { flex: 0 0 auto; text-align: right; font-size: 11px; opacity: .7; }
 .sprs-vendor-import-empty { padding: 18px 8px; text-align: center; opacity: .7; font-size: 13px; }
+
+/* Volatile SPRS quantity comparison */
+.sprs-compare-qty {
+  padding: 6px 9px;
+  margin-top: 3px;
+  border-radius: 7px;
+  background: var(--bg, rgba(127,127,127,.08));
+  color: var(--muted, var(--fg));
+  font-size: 12px;
+}
+.sprs-compare-qty strong { color: var(--fg); font-weight: 800; }
+#sprsEntryCompareQty { margin: 2px 0 8px; }

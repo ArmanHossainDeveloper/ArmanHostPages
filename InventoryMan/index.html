@@ -99,6 +99,8 @@
                     <button type="button" id="sprsDownloadCsvBtn" role="menuitem" title="Download selected document as CSV">Download CSV</button>
                     <button type="button" id="sprsDeleteDocBtn" role="menuitem" title="Delete selected document">Delete</button>
                     <button type="button" id="sprsMoveItemsBtn" role="menuitem" title="Move selected items to another document">Move</button>
+                    <button type="button" id="sprsCompareQtyBtn" role="menuitem" title="Compare quantities with another SPRS document">Compare Qty</button>
+                    <button type="button" id="sprsRemoveLocalItemsBtn" role="menuitem" title="Remove all items whose barcodes are not in the Store database">Remove Local items</button>
                     <div class="sprs-menu-divider"></div>
                     <button type="button" id="sprsInputPriceWithoutVatBtn" role="menuitemcheckbox" aria-checked="false" title="Display prices including 15% VAT">Input price without VAT</button>
                     <button type="button" id="sprsInputTotalPriceBtn" role="menuitemcheckbox" aria-checked="false" title="Display total price divided by quantity">Input total price</button>
@@ -132,6 +134,7 @@
                 </div>
                 <input id="sprsEntryPrice" type="number" min="0" step="any" inputmode="decimal" autocomplete="off" placeholder="SPRS price" aria-label="SPRS price">
                 <input id="sprsEntryQty" type="number" min="0.0001" step="any" inputmode="decimal" enterkeyhint="done" placeholder="Quantity" aria-label="Quantity">
+                <div id="sprsEntryCompareQty" class="sprs-compare-qty hidden"></div>
                 <div class="modal-wide modal-expiry-editor sprs-entry-date">
                   <div class="expiry-date-picker-row">
                     <button type="button" id="sprsEntryDateBtn" class="expiry-picker-btn">
@@ -520,6 +523,17 @@
         <button type="button" data-sprs-move-close>Cancel</button>
         <button type="button" id="sprsMoveConfirmBtn" class="primary hidden">Confirm move</button>
       </div>
+    </div>
+  </div>
+
+  <!-- SPRS QUANTITY COMPARISON -->
+  <div id="sprsCompareQtyModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-sprs-compare-close></div>
+    <div class="modal-card sprs-move-card" role="dialog" aria-modal="true" aria-labelledby="sprsCompareQtyTitle">
+      <div class="modal-head"><div><h2 id="sprsCompareQtyTitle">Compare quantities</h2><div class="modal-subtitle">Choose a document to compare against the current document.</div></div>
+        <button type="button" class="modal-close" data-sprs-compare-close aria-label="Close">×</button></div>
+      <div id="sprsCompareQtyDocumentList" class="sprs-move-document-list"></div>
+      <div class="modal-actions"><span class="modal-actions-spacer"></span><button type="button" data-sprs-compare-close>Cancel</button></div>
     </div>
   </div>
 
