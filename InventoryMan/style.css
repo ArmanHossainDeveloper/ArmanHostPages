@@ -3201,6 +3201,7 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
 #appView.sprs-mode #sprsTab .sprs-item-card:active { transform:scale(.995); }
 #appView.sprs-mode #sprsTab .sprs-item-card .sprs-remove-line { position:absolute; right:8px; top:7px; width:27px; height:27px; padding:0; border:1px solid var(--line); border-radius:50%; background:var(--card); color:#b42318; font-size:17px; line-height:25px; text-align:center; }
 #appView.sprs-mode #sprsTab .sprs-item-card .store-card-row-1 { padding-right:0; align-items:center; }
+#appView.sprs-mode #sprsTab .sprs-item-card.sprs-barcode-missing .store-card-barcode { color:#b42318; }
 #appView.sprs-mode #sprsTab .sprs-item-card .sprs-item-check { flex:0 0 auto; width:18px; height:18px; margin:0 0 0 8px; cursor:pointer; accent-color:var(--accent); }
 #appView.sprs-mode #sprsTab .sprs-item-card.sprs-item-checked { background:#eeeeee; }
 
@@ -3943,3 +3944,52 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
     margin: 0 !important;
   }
 }
+
+
+/* Global product-image visibility preference (Search, My Store, Expiry, SPRS). */
+body.images-disabled .image-slot {
+  display: none !important;
+}
+/* Override the more specific image-slot display rules used by Store and SPRS. */
+body.images-disabled #rows .store-item-card > .image-slot,
+body.images-disabled #sprsLines .sprs-item-card > .image-slot,
+body.images-disabled #sprsLines .store-item-card > .image-slot {
+  display: none !important;
+}
+.toggle-images-state {
+  float: right;
+  opacity: .7;
+  font-size: .9em;
+}
+
+
+/* SPRS vendor import picker */
+.sprs-vendor-import-card { max-width: 520px; }
+.sprs-vendor-import-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(58vh, 480px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.sprs-vendor-import-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  height: auto !important;
+  padding: 8px 12px !important;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--fg);
+}
+.sprs-vendor-import-item:hover { border-color: var(--accent, #888); }
+.sprs-vendor-import-name { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.sprs-vendor-import-meta { flex: 0 0 auto; text-align: right; font-size: 11px; opacity: .7; }
+.sprs-vendor-import-empty { padding: 18px 8px; text-align: center; opacity: .7; font-size: 13px; }

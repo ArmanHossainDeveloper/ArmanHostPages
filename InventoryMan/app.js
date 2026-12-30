@@ -69,6 +69,38 @@
     rows: []
   };
 
+  // Image visibility is a local display preference, independent of app data.
+  var IMAGES_ENABLED_KEY = 'inv_images_enabled';
+  var imagesEnabled = true;
+
+  function applyImageVisibility() {
+    document.body.classList.toggle('images-disabled', !imagesEnabled);
+    var button = $('toggleImagesBtn');
+    var state = $('toggleImagesState');
+    if (button) {
+      button.setAttribute('aria-pressed', String(imagesEnabled));
+      button.title = imagesEnabled ? 'Product images are visible' : 'Product images are hidden';
+    }
+    if (state) state.textContent = imagesEnabled ? 'On' : 'Off';
+  }
+
+  function loadImageVisibilityPreference() {
+    try {
+      imagesEnabled = localStorage.getItem(IMAGES_ENABLED_KEY) !== 'false';
+    } catch (e) {
+      imagesEnabled = true;
+    }
+    applyImageVisibility();
+  }
+
+  function toggleImageVisibility() {
+    imagesEnabled = !imagesEnabled;
+    try { localStorage.setItem(IMAGES_ENABLED_KEY, String(imagesEnabled)); } catch (e) {}
+    applyImageVisibility();
+  }
+
+  loadImageVisibilityPreference();
+
   function load(k, d) {
     try {
       var v = localStorage.getItem(k);
@@ -107,8 +139,12 @@
 
   // Authentication boundaries always start with an empty browser-side app state.
   function clearAppLocalData() {
+    // Keep the explicit image-visibility preference while clearing all user/session data.
+    var keepImagesEnabled = imagesEnabled;
     try { localStorage.clear(); } catch (e) {}
+    try { localStorage.setItem(IMAGES_ENABLED_KEY, String(keepImagesEnabled)); } catch (e) {}
     try { sessionStorage.clear(); } catch (e) {}
+    applyImageVisibility();
 
     S = {
       token: null,
@@ -3170,6 +3206,11 @@
     e.stopPropagation();
   };
 
+  $('toggleImagesBtn').onclick = function (e) {
+    e.stopPropagation();
+    toggleImageVisibility();
+  };
+
   document.addEventListener('click', function () {
     $('userDropdown').classList.add('hidden');
     closeNavDropdown();
@@ -4467,9 +4508,21 @@
   function sprsQueueDocumentIndex() {
     sprsQueueOperation('sprsMeta', { documents: sprsDocumentIndex() }, 'documents');
   }
-  function sprsQueueBarcode(barcode) {
+  function sprsBarcodeExistsInStoreDatabase(barcode) {
+    var target = String(barcode || '').trim().toLowerCase();
+    if (!target) return false;
+    var row = findStoreRowByBarcode(target);
+    if (!row) return false;
+    // b is the local value; sb/_serverBarcode are only set from confirmed
+    // server data. A locally-created Store row is not yet in the database.
+    return [row._serverBarcode, row.sb].some(function (value) {
+      return String(value == null ? '' : value).trim().toLowerCase() === target;
+    });
+  }
+
+  function sprsQueueBarcode(barcode, forceAfterStoreSubmit) {
     barcode = String(barcode || '').trim();
-    if (!barcode) return;
+    if (!barcode || (!forceAfterStoreSubmit && !sprsBarcodeExistsInStoreDatabase(barcode))) return;
     var entries = [];
     sprsDocs.forEach(function (doc) {
       (doc.lines || []).forEach(function (line) {
@@ -4666,7 +4719,8 @@
         var priceText = displayedPrice;
         var checkKey = sprsItemCheckKey(doc, line);
         var isChecked = !!sprsCheckedItems[checkKey];
-        return '<article class="store-item-card expanded sprs-item-card' + (isChecked ? ' sprs-item-checked' : '') + '" data-sprs-edit-line="' + i + '" data-sprs-check-key="' + esc(checkKey) + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
+        var barcodeMissingFromStore = !sprsBarcodeExistsInStoreDatabase(code);
+        return '<article class="store-item-card expanded sprs-item-card' + (isChecked ? ' sprs-item-checked' : '') + (barcodeMissingFromStore ? ' sprs-barcode-missing' : '') + '" data-sprs-edit-line="' + i + '" data-sprs-check-key="' + esc(checkKey) + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
           '<div class="search-card-image-row image-slot image-pending"><span class="image-fallback">Image Unavailable</span><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(code || '')) + '" alt="Product image" loading="lazy" decoding="async" fetchpriority="low" onload="this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-loaded\')" onerror="this.style.display=\'none\';this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-error\')"></div>' +
           '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '<input class="sprs-item-check" type="checkbox" aria-label="Mark item checked"' + (isChecked ? ' checked' : '') + '></div>' +
           (sprsRenderBarcodeVisible ? '<div class="store-card-row sprs-generated-barcode-row">' + code128SvgMarkup(code, 'sprs-generated-barcode-svg') + '</div>' : '') +
@@ -4981,6 +5035,129 @@
     sprsRememberActiveDoc();
     sprsRender();
   });
+  var sprsVendorImportModal = $('sprsVendorImportModal');
+  var sprsVendorImportList = $('sprsVendorImportList');
+
+  function sprsCloseVendorImportModal() {
+    if (!sprsVendorImportModal) return;
+    sprsVendorImportModal.classList.add('hidden');
+    sprsVendorImportModal.setAttribute('aria-hidden', 'true');
+    document.documentElement.classList.remove('modal-open');
+    document.body.classList.remove('modal-open');
+  }
+
+  function sprsOpenVendorImportModal() {
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc) {
+      toast('Select or create an SPRS document first.', true);
+      return;
+    }
+    if (!sprsVendorImportModal || !sprsVendorImportList) return;
+
+    var vendors = S.master && !Array.isArray(S.master) ? (S.master.vendors || {}) : {};
+    var products = S.master && !Array.isArray(S.master) && Array.isArray(S.master.products) ? S.master.products : [];
+    var barcodeCounts = Object.create(null);
+    products.forEach(function (product) {
+      if (!Array.isArray(product)) return;
+      var vendorId = String(product[3] == null ? '' : product[3]);
+      var barcode = String(product[1] == null ? '' : product[1]).trim();
+      if (!vendorId || !barcode) return;
+      if (!barcodeCounts[vendorId]) barcodeCounts[vendorId] = Object.create(null);
+      barcodeCounts[vendorId][barcode.toLowerCase()] = barcode;
+    });
+
+    var vendorIds = Object.keys(vendors).sort(function (a, b) {
+      var av = vendors[a] || [], bv = vendors[b] || [];
+      var ac = String(av[0] == null ? a : av[0]).trim();
+      var bc = String(bv[0] == null ? b : bv[0]).trim();
+      return ac.localeCompare(bc, undefined, { numeric: true, sensitivity: 'base' }) || String(a).localeCompare(String(b), undefined, { numeric: true });
+    });
+
+    if (!vendorIds.length) {
+      sprsVendorImportList.innerHTML = '<div class="sprs-vendor-import-empty">No vendors found in the master data.</div>';
+    } else {
+      sprsVendorImportList.innerHTML = vendorIds.map(function (id) {
+        var vendor = vendors[id] || [];
+        var code = vendor[0] == null ? String(id) : String(vendor[0]);
+        var name = vendor[1] == null ? '' : String(vendor[1]);
+        var count = barcodeCounts[id] ? Object.keys(barcodeCounts[id]).length : 0;
+        return '<button type="button" class="sprs-vendor-import-item" data-sprs-vendor-id="' + esc(id) + '">' +
+          '<span class="sprs-vendor-import-name">' + esc(name || ('Vendor ' + code)) + '</span>' +
+          '<span class="sprs-vendor-import-meta">' + esc(code) + ' · ' + count + ' barcode' + (count === 1 ? '' : 's') + '</span>' +
+          '</button>';
+      }).join('');
+    }
+
+    sprsVendorImportModal.classList.remove('hidden');
+    sprsVendorImportModal.setAttribute('aria-hidden', 'false');
+    document.documentElement.classList.add('modal-open');
+    document.body.classList.add('modal-open');
+  }
+
+  sprsListen('sprsImportVendorBtn', 'click', function () {
+    sprsCloseMoreMenu();
+    sprsOpenVendorImportModal();
+  });
+
+  if (sprsVendorImportModal) {
+    sprsVendorImportModal.querySelectorAll('[data-sprs-vendor-modal-close]').forEach(function (element) {
+      element.addEventListener('click', sprsCloseVendorImportModal);
+    });
+  }
+
+  sprsListen('sprsVendorImportList', 'click', function (event) {
+    var button = event.target.closest('[data-sprs-vendor-id]');
+    if (!button) return;
+    var vendorId = button.getAttribute('data-sprs-vendor-id');
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc) {
+      sprsCloseVendorImportModal();
+      toast('Select or create an SPRS document first.', true);
+      return;
+    }
+
+    // Preserve edits currently visible in the editor before adding catalog rows.
+    doc = sprsCollectEditor() || doc;
+    if (!Array.isArray(doc.lines)) doc.lines = [];
+
+    var products = S.master && !Array.isArray(S.master) && Array.isArray(S.master.products) ? S.master.products : [];
+    var selectedBarcodes = Object.create(null);
+    products.forEach(function (product) {
+      if (!Array.isArray(product) || String(product[3] == null ? '' : product[3]) !== vendorId) return;
+      var barcode = String(product[1] == null ? '' : product[1]).trim();
+      if (barcode && !selectedBarcodes[barcode.toLowerCase()]) selectedBarcodes[barcode.toLowerCase()] = barcode;
+    });
+
+    var existing = Object.create(null);
+    doc.lines.forEach(function (line) {
+      var barcode = String(line && line.barcode || '').trim().toLowerCase();
+      if (barcode) existing[barcode] = true;
+    });
+
+    var importedBarcodes = [];
+    Object.keys(selectedBarcodes).forEach(function (key) {
+      if (existing[key]) return;
+      var barcode = selectedBarcodes[key];
+      doc.lines.unshift({ barcode: barcode, qty: '1', dates: [] });
+      existing[key] = true;
+      importedBarcodes.push(barcode);
+    });
+
+    if (importedBarcodes.length) {
+      doc.updatedAt = new Date().toLocaleString();
+      saveSprsDocs();
+      importedBarcodes.forEach(sprsQueueBarcode);
+      sprsRender();
+    }
+
+    sprsCloseVendorImportModal();
+    toast(importedBarcodes.length + ' barcode' + (importedBarcodes.length === 1 ? '' : 's') + ' imported.');
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') sprsCloseVendorImportModal();
+  });
+
   sprsListen('sprsImportClipboardBtn', 'click', async function () {
     sprsCloseMoreMenu();
     var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
@@ -5462,7 +5639,9 @@
         if (!barcode) return;
 
         var rawDates = Array.isArray(line && line.dates) ? line.dates : [];
-        if (!rawDates.length) {
+        var storeRow = findStoreRowByBarcode(barcode);
+        var needsStoreInsert = !sprsBarcodeExistsInStoreDatabase(barcode);
+        if (!rawDates.length && !needsStoreInsert) {
           skippedNoDate++;
           return;
         }
@@ -5474,9 +5653,8 @@
           var date = parts[3] + '-' + parts[2] + '-' + parts[1];
           if (validDates.indexOf(date) === -1) validDates.push(date);
         });
-        if (!validDates.length) return;
+        if (!validDates.length && !needsStoreInsert) return;
 
-        var storeRow = findStoreRowByBarcode(barcode);
         if (!storeRow) {
           storeRow = {
             b: barcode, p: '', n: '', x: '', sb: null,
@@ -5558,7 +5736,7 @@
       sprsQueueDocumentIndex();
       sprsRender();
     }
-    updates.forEach(function (update) { sprsQueueBarcode(update.barcode); });
+    updates.forEach(function (update) { sprsQueueBarcode(update.barcode, true); });
     render();
     renderExpiry();
 

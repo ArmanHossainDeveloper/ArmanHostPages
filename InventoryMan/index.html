@@ -58,6 +58,7 @@
                 <button id="syncBtn" class="dropdown-item">⟳ Refresh DB</button>
                 <button id="refreshStoreBtn" class="dropdown-item">↻ Refresh Store</button>
                 <button id="backupRestoreBtn" class="dropdown-item">⇅ Backup&Restore</button>
+                <button id="toggleImagesBtn" class="dropdown-item" type="button" aria-pressed="true">Toggle Images <span id="toggleImagesState" class="toggle-images-state">On</span></button>
                 <button id="logoutBtn" class="dropdown-item logout-item">Log out</button>
               </div>
             </div>
@@ -92,6 +93,7 @@
                     <button type="button" id="sprsRenderBarcodeBtn" role="menuitemcheckbox" aria-checked="false" title="Show or hide generated barcode rows">Render Barcode</button>
                     <div class="sprs-menu-divider"></div>
                     <button type="button" id="sprsImportClipboardBtn" role="menuitem" title="Import SKU and quantity from tab-separated clipboard text">Import from clipboard</button>
+                    <button type="button" id="sprsImportVendorBtn" role="menuitem" title="Import all barcodes belonging to a vendor">Import from Vendor</button>
                     <button type="button" id="sprsEditDocNameBtn" role="menuitem" title="Rename selected document">Rename</button>
                     <button type="button" id="sprsSubmitDocBtn" role="menuitem" title="Submit dates to My Store and delete this document">Submit</button>
                     <button type="button" id="sprsDownloadCsvBtn" role="menuitem" title="Download selected document as CSV">Download CSV</button>
@@ -148,6 +150,24 @@
                 <span class="modal-actions-spacer"></span>
                 <button type="button" id="sprsEntryCancelBtn" data-sprs-modal-close>Cancel</button>
                 <button type="button" id="sprsEntrySaveBtn" class="primary">Add item</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="sprsVendorImportModal" class="modal hidden" aria-hidden="true">
+            <div class="modal-backdrop" data-sprs-vendor-modal-close></div>
+            <div class="modal-card sprs-vendor-import-card" role="dialog" aria-modal="true" aria-labelledby="sprsVendorImportTitle">
+              <div class="modal-head">
+                <div>
+                  <h2 id="sprsVendorImportTitle">Import from Vendor</h2>
+                  <div class="modal-subtitle">Select a vendor to add its barcodes to the current SPRS document.</div>
+                </div>
+                <button type="button" class="modal-close" data-sprs-vendor-modal-close aria-label="Close">×</button>
+              </div>
+              <div id="sprsVendorImportList" class="sprs-vendor-import-list" aria-live="polite"></div>
+              <div class="modal-actions">
+                <span class="modal-actions-spacer"></span>
+                <button type="button" data-sprs-vendor-modal-close>Cancel</button>
               </div>
             </div>
           </div>
