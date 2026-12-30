@@ -105,6 +105,36 @@
     }
   }
 
+  // Authentication boundaries always start with an empty browser-side app state.
+  function clearAppLocalData() {
+    try { localStorage.clear(); } catch (e) {}
+    try { sessionStorage.clear(); } catch (e) {}
+
+    S = {
+      token: null,
+      user: null,
+      master: emptyMaster(),
+      rows: []
+    };
+    syncQueue = [];
+    syncRunning = false;
+    sprsEntrySelectedDates = [];
+    sprsActiveDocsByType = {};
+    sprsDocs = [];
+    sprsActiveDocId = null;
+    sprsCheckedItems = Object.create(null);
+    sprsLineIdCounter = 0;
+    sprsType = 'vendorInvoice';
+    sprsDisplayPriceWithVat = false;
+    sprsDisplayTotalPricePerUnit = false;
+    sprsRenderBarcodeVisible = false;
+    sprsBarcodeToolsVisible = true;
+    sprsSubtabsVisible = true;
+    usedSprsIds = {};
+    pinnedTabs = [];
+    activeTabId = 'searchTab';
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return {
@@ -4260,6 +4290,9 @@
     clearLoginGuard();
     refreshLoginGuardUI();
 
+    // Discard all browser-side data before initializing the new user session.
+    clearAppLocalData();
+
     $('pass').value = '';
     $('loginMsg').textContent = '';
 
@@ -4305,24 +4338,8 @@
   }
 
   function forceLogout() {
-    syncQueue = [];
-    syncRunning = false;
+    clearAppLocalData();
     updateBackgroundActivity();
-
-    try {
-      localStorage.removeItem(K.token);
-      localStorage.removeItem(K.user);
-      localStorage.removeItem(K.master);
-      localStorage.removeItem(K.rows);
-      localStorage.removeItem(K.mt);
-    } catch (e) {}
-
-    S = {
-      token: null,
-      user: null,
-      master: emptyMaster(),
-      rows: []
-    };
 
     $('userDropdown').classList.add('hidden');
     closeNavDropdown();
