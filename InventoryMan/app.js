@@ -6104,6 +6104,36 @@
     $('sprsMoveModal').classList.remove('hidden');
     $('sprsMoveModal').setAttribute('aria-hidden', 'false');
   }
+  function sprsOpenDataOperationModal() {
+    sprsCloseMoreMenu();
+    $('sprsDataOperationModal').classList.remove('hidden');
+    $('sprsDataOperationModal').setAttribute('aria-hidden', 'false');
+  }
+  function sprsCloseDataOperationModal() {
+    $('sprsDataOperationModal').classList.add('hidden');
+    $('sprsDataOperationModal').setAttribute('aria-hidden', 'true');
+  }
+  sprsListen('sprsDataOperationBtn', 'click', sprsOpenDataOperationModal);
+  document.querySelectorAll('[data-sprs-operation-close]').forEach(function (el) {
+    el.addEventListener('click', sprsCloseDataOperationModal);
+  });
+  sprsListen('sprsOperationMoveBtn', 'click', function () {
+    sprsCloseDataOperationModal();
+    $('sprsMoveItemsBtn').click();
+  });
+  sprsListen('sprsOperationCopyBtn', 'click', function () {
+    sprsCloseDataOperationModal();
+    $('sprsCopyItemsBtn').click();
+  });
+  sprsListen('sprsOperationSaveLocalBtn', 'click', function () {
+    sprsCloseDataOperationModal();
+    $('sprsSaveLocalItemsBtn').click();
+  });
+  sprsListen('sprsOperationRemoveLocalBtn', 'click', function () {
+    sprsCloseDataOperationModal();
+    $('sprsRemoveLocalItemsBtn').click();
+  });
+
   sprsListen('sprsMoveItemsBtn', 'click', function () { sprsOpenTransferPicker('move'); });
   sprsListen('sprsCopyItemsBtn', 'click', function () { sprsOpenTransferPicker('copy'); });
 
@@ -6240,7 +6270,119 @@
     }
   });
 
+  sprsListen('sprsSaveLocalItemsBtn', 'click', function () {
+    sprsCloseDataOperationModal();
+    sprsCloseMoreMenu();
+    if (!sprsActiveDocId) return;
+
+    var doc = sprsCollectEditor() || sprsDocs.find(function (d) {
+      return d.id === sprsActiveDocId && d.type === sprsType;
+    });
+    if (!doc || !Array.isArray(doc.lines)) return;
+
+    var selectedLines = doc.lines.filter(function (line) {
+      return !!sprsCheckedItems[sprsItemCheckKey(doc, line)];
+    });
+    if (!selectedLines.length) {
+      toast('Mark the local item(s) you want to save first.', true);
+      return;
+    }
+
+    var localLinesByBarcode = Object.create(null);
+    selectedLines.forEach(function (line) {
+      var barcode = String(line && line.barcode || '').trim();
+      if (!barcode || sprsBarcodeExistsInStoreDatabase(barcode)) return;
+      var key = barcode.toLowerCase();
+      if (!localLinesByBarcode[key]) localLinesByBarcode[key] = line;
+    });
+    var barcodes = Object.keys(localLinesByBarcode);
+    if (!barcodes.length) {
+      toast('The marked items are already saved in the Store database.');
+      return;
+    }
+
+    var savedCount = 0;
+    barcodes.forEach(function (key) {
+      var line = localLinesByBarcode[key];
+      var barcode = String(line.barcode || '').trim();
+      var row = findStoreRowByBarcode(barcode);
+
+      if (!row) {
+        row = {
+          b: barcode,
+          p: '',
+          n: '',
+          x: '',
+          sb: null,
+          _serverBarcode: null,
+          expiredQty: {}
+        };
+        S.rows.unshift(row);
+      }
+      ensureLocalRowId(row);
+      if (row._serverBarcode === undefined) row._serverBarcode = row.sb || null;
+
+      // Persist the Store-level fields locally. SPRS dates are ISO yyyy-mm-dd;
+      // the Store expiry editor/API uses dd-mm-yyyy.
+      var dates = Array.isArray(line.dates) ? line.dates : [];
+      var expiryDates = dates.map(function (date) {
+        var match = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        return match ? match[3] + '-' + match[2] + '-' + match[1] : String(date || '').trim();
+      }).filter(Boolean);
+      row.b = barcode;
+      if (line.price != null && String(line.price).trim() !== '') {
+        row.p = formatPriceValue(line.price);
+      }
+      if (expiryDates.length) {
+        var existingDates = String(row.x || '').split(/\s*,\s*/).filter(Boolean);
+        expiryDates.forEach(function (date) {
+          if (existingDates.indexOf(date) === -1) existingDates.push(date);
+        });
+        row.x = existingDates.join(', ');
+      }
+      row.editing = false;
+
+      // First create/upgrade the Store record. Its confirmation establishes
+      // the server barcode identity used by the following SPRS metadata op.
+      syncQueue = syncQueue.filter(function (item) {
+        return !(item.localId === row._localId && item.status === 'failed');
+      });
+      var hasActiveRowItem = syncQueue.some(function (item) {
+        return item.localId === row._localId && item.status !== 'failed';
+      });
+      enqueueSyncItem({
+        type: 'upsert',
+        localId: row._localId,
+        oldBarcode: row._serverBarcode || null,
+        useCurrentServerBarcode: hasActiveRowItem,
+        payload: {
+          barcode: barcode,
+          price: row.p == null ? '' : row.p,
+          notes: row.n == null ? '' : row.n,
+          expiryDates: row.x || ''
+        }
+      });
+
+      // Then persist the complete SPRS data (document association, item
+      // quantity, price and every expiry date) through the SPRS batch API.
+      // forceAfterStoreSubmit is safe here because the Store upsert is queued
+      // immediately before this operation; the batch processor preserves order.
+      sprsQueueBarcode(barcode, true);
+      savedCount++;
+    });
+
+    if (savedCount) {
+      saveSprsDocs();
+      searchRowsRef = null;
+      persist();
+      render();
+      sprsRender();
+      toast(savedCount + ' local-only item(s) saved to Store and SPRS data queued for backend sync.');
+    }
+  });
+
   sprsListen('sprsRemoveLocalItemsBtn', 'click', function () {
+    sprsCloseDataOperationModal();
     sprsCloseMoreMenu();
     if (!sprsActiveDocId) return;
     var doc = sprsCollectEditor() || sprsDocs.find(function (d) {

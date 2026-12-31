@@ -99,10 +99,11 @@
                     
                     <button type="button" id="sprsDownloadCsvBtn" role="menuitem" title="Import or export SPRS data">Data Import-Export</button>
                     <button type="button" id="sprsDeleteDocBtn" role="menuitem" title="Delete selected document">Delete</button>
-                    <button type="button" id="sprsMoveItemsBtn" role="menuitem" title="Move selected items to another document">Move</button>
-                    <button type="button" id="sprsCopyItemsBtn" role="menuitem" title="Copy selected items to another document">Copy</button>
+                    
+                    
+                    <button type="button" id="sprsDataOperationBtn" role="menuitem" title="Move, copy, or remove local-only items">Data Operation</button>
                     <button type="button" id="sprsCompareQtyBtn" role="menuitem" title="Compare quantities with another SPRS document">Compare Qty</button>
-                    <button type="button" id="sprsRemoveLocalItemsBtn" role="menuitem" title="Remove all items whose barcodes are not in the Store database">Remove Local items</button>
+                    
                     <div class="sprs-menu-divider"></div>
                     <button type="button" id="sprsInputPriceWithoutVatBtn" role="menuitemcheckbox" aria-checked="false" title="Display prices including 15% VAT">Input price without VAT</button>
                     <button type="button" id="sprsInputTotalPriceBtn" role="menuitemcheckbox" aria-checked="false" title="Display total price divided by quantity">Input total price</button>
@@ -543,6 +544,27 @@
         <button type="button" id="sprsImportVendorBtn">Import from Vendor</button>
       </div>
     </div>
+  </div>
+  <div id="sprsDataOperationModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-sprs-operation-close></div>
+    <div class="modal-card sprs-csv-data-card" role="dialog" aria-modal="true" aria-labelledby="sprsDataOperationTitle">
+      <div class="modal-head">
+        <h2 id="sprsDataOperationTitle">Data Operation</h2>
+        <button type="button" class="modal-close" data-sprs-operation-close aria-label="Close">×</button>
+      </div>
+      <div class="sprs-csv-data-actions">
+        <button type="button" id="sprsOperationMoveBtn">Move</button>
+        <button type="button" id="sprsOperationCopyBtn">Copy</button>
+        <button type="button" id="sprsOperationSaveLocalBtn">Save Local Item</button>
+        <button type="button" id="sprsOperationRemoveLocalBtn">Remove Local items</button>
+      </div>
+    </div>
+  </div>
+  <div hidden aria-hidden="true">
+    <button type="button" id="sprsMoveItemsBtn"></button>
+    <button type="button" id="sprsCopyItemsBtn"></button>
+    <button type="button" id="sprsRemoveLocalItemsBtn"></button>
+    <button type="button" id="sprsSaveLocalItemsBtn"></button>
   </div>
   <input type="file" id="sprsCsvFileInput" accept=".csv,text/csv" hidden>
 
