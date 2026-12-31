@@ -3184,6 +3184,21 @@ body:has(#appView.sprs-mode) { height: 100dvh; }
 #appView.sprs-mode #sprsTab .sprs-line input { width:100%; min-width:0; min-height:34px; padding:6px 8px; }
 #appView.sprs-mode #sprsTab .sprs-editor-empty { padding:18px 10px; text-align:center; color:var(--muted,#687386); font-size:13px; }
 #appView.sprs-mode #sprsTab .sprs-more-menu .sprs-menu-divider { height:1px; margin:4px 2px; background:var(--line); }
+
+#appView.sprs-mode #sprsTab .sprs-layout-menu-wrap { position:relative; }
+#appView.sprs-mode #sprsTab .sprs-layout-menu-wrap > button { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+#appView.sprs-mode #sprsTab .sprs-layout-menu {
+  position:absolute; z-index:52; top:0; right:calc(100% + 5px); min-width:190px;
+  padding:5px; border:1px solid var(--border,#e5e7eb); border-radius:9px;
+  background:var(--card-bg,var(--card,#fff)); box-shadow:0 6px 20px rgba(0,0,0,.16);
+}
+#appView.sprs-mode #sprsTab .sprs-layout-menu.hidden { display:none; }
+#appView.sprs-mode #sprsTab .sprs-layout-menu button { display:block; width:100%; min-height:34px; padding:7px 10px; border:0; border-radius:6px; background:transparent; color:inherit; text-align:left; font-size:13px; cursor:pointer; }
+#appView.sprs-mode #sprsTab .sprs-layout-menu button:hover { background:rgba(127,127,127,.12); }
+@media(max-width:520px) {
+  #appView.sprs-mode #sprsTab .sprs-layout-menu { right:auto; left:calc(100% + 5px); }
+}
+
 .sprs-entry-modal-card { max-width:420px; }
 .sprs-entry-fields { grid-template-columns:1fr 1fr; }
 .sprs-entry-fields label { display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--muted,#687386); }

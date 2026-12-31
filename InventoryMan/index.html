@@ -88,9 +88,7 @@
                 <div class="sprs-more-wrap">
                   <button type="button" id="sprsMoreBtn" class="secondary sprs-more-trigger" aria-label="Document actions" aria-haspopup="true" aria-expanded="false" title="More actions">⋮</button>
                   <div id="sprsMoreMenu" class="sprs-more-menu hidden" role="menu">
-                    <button type="button" id="sprsToggleSubtabsBtn" role="menuitem" aria-controls="sprsSubtabs" aria-expanded="true" title="Toggle document type tabs">Toggle Subtabs</button>
-                    <button type="button" id="sprsToggleBarcodeToolsBtn" role="menuitemcheckbox" aria-checked="true" title="Show or hide the barcode input and scanner controls">Hide Barcode Input &amp; Scanner</button>
-                    <button type="button" id="sprsRenderBarcodeBtn" role="menuitemcheckbox" aria-checked="false" title="Show or hide generated barcode rows">Render Barcode</button>
+                    <button type="button" id="sprsLayoutMenuBtn" role="menuitem" aria-haspopup="dialog" aria-expanded="false" title="Layout options">Layout</button>
                     <div class="sprs-menu-divider"></div>
                     
                     
@@ -557,6 +555,20 @@
         <button type="button" id="sprsOperationCopyBtn">Copy</button>
         <button type="button" id="sprsOperationSaveLocalBtn">Save Local Item</button>
         <button type="button" id="sprsOperationRemoveLocalBtn">Remove Local items</button>
+      </div>
+    </div>
+  </div>
+  <div id="sprsLayoutModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-sprs-layout-close></div>
+    <div class="modal-card sprs-csv-data-card" role="dialog" aria-modal="true" aria-labelledby="sprsLayoutTitle">
+      <div class="modal-head">
+        <h2 id="sprsLayoutTitle">Layout</h2>
+        <button type="button" class="modal-close" data-sprs-layout-close aria-label="Close">×</button>
+      </div>
+      <div class="sprs-csv-data-actions">
+        <button type="button" id="sprsToggleSubtabsBtn" role="menuitem" aria-controls="sprsSubtabs" aria-expanded="true" title="Toggle document type tabs">Toggle Subtabs</button>
+<button type="button" id="sprsToggleBarcodeToolsBtn" role="menuitemcheckbox" aria-checked="true" title="Show or hide the barcode input and scanner controls">Hide Barcode Input &amp; Scanner</button>
+<button type="button" id="sprsRenderBarcodeBtn" role="menuitemcheckbox" aria-checked="false" title="Show or hide generated barcode rows">Render Barcode</button>
       </div>
     </div>
   </div>

@@ -4823,7 +4823,6 @@
           (dateText ? '<span> - ' + esc(dateText) + '</span>' : '') +
           '</div>' +
           (function () { var comparison = sprsComparedQty(code, doc.id); return comparison ? '<div class="store-card-row sprs-compare-qty">Compare qty (' + esc(comparison.documentName) + '): <strong>' + esc(comparison.qty) + ' pcs</strong></div>' : ''; })() +
-          (sprsRenderBarcodeVisible ? '<div class="store-card-row sprs-generated-qty-barcode-row">' + code128SvgMarkup(String(line.qty == null ? '' : line.qty).trim().padStart(4, '0'), 'sprs-generated-barcode-svg') + '</div>' : '') +
           '</article>';
       }).join('') : '<div class="sprs-editor-empty"></div>') + '</div>' + sprsSummaryMarkup(lines);  }
   function sprsRender() {
@@ -5116,8 +5115,34 @@
     });
     sprsMoreMenu.addEventListener('click', function (e) { e.stopPropagation(); });
   }
+  var sprsLayoutMenuBtn = $('sprsLayoutMenuBtn');
+  var sprsLayoutModal = $('sprsLayoutModal');
+  function sprsOpenLayoutModal() {
+    if (!sprsLayoutModal) return;
+    sprsCloseMoreMenu();
+    sprsLayoutModal.classList.remove('hidden');
+    sprsLayoutModal.setAttribute('aria-hidden', 'false');
+  }
+  function sprsCloseLayoutModal() {
+    if (!sprsLayoutModal) return;
+    sprsLayoutModal.classList.add('hidden');
+    sprsLayoutModal.setAttribute('aria-hidden', 'true');
+    if (sprsLayoutMenuBtn) sprsLayoutMenuBtn.setAttribute('aria-expanded', 'false');
+  }
+  if (sprsLayoutMenuBtn) {
+    sprsLayoutMenuBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      sprsOpenLayoutModal();
+    });
+  }
+  if (sprsLayoutModal) {
+    sprsLayoutModal.addEventListener('click', function (e) { e.stopPropagation(); });
+  }
+  document.querySelectorAll('[data-sprs-layout-close]').forEach(function (el) {
+    el.addEventListener('click', sprsCloseLayoutModal);
+  });
   document.addEventListener('click', sprsCloseMoreMenu);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') sprsCloseMoreMenu(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sprsCloseMoreMenu(); sprsCloseLayoutModal(); } });
   sprsListen('sprsCreateDocBtn', 'click', function () { sprsCloseMoreMenu(); sprsCreateDocument(); });
   sprsListen('sprsDocumentSelect', 'change', function () {
     if (sprsActiveDocId) { sprsCollectEditor(); saveSprsDocs(); }
