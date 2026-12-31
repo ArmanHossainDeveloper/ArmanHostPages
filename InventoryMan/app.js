@@ -6386,10 +6386,12 @@
       });
 
       // Then persist the complete SPRS data (document association, item
-      // quantity, price and every expiry date) through the SPRS batch API.
+      // quantity, draft price and every expiry date) through the SPRS batch API.
+      // The draft price belongs to the SPRS document only; it is deliberately
+      // excluded from the Store upsert payload above, but retained in SPRS sync.
       // forceAfterStoreSubmit is safe here because the Store upsert is queued
       // immediately before this operation; the batch processor preserves order.
-      sprsQueueBarcode(barcode, true, true);
+      sprsQueueBarcode(barcode, true, false);
       savedCount++;
     });
 
@@ -6398,6 +6400,8 @@
       searchRowsRef = null;
       persist();
       render();
+      // Rebuild the SPRS cards after inserting the Store rows. This removes
+      // the missing-barcode styling immediately and refreshes the visible barcode.
       sprsRender();
       toast(savedCount + ' local-only item(s) saved to Store and SPRS data queued for backend sync.');
     }
