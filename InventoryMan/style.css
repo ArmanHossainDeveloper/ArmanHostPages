@@ -4014,3 +4014,31 @@ body.images-disabled #sprsLines .store-item-card > .image-slot {
 .sprs-csv-data-card .modal-head h2 { margin: 0; font-size: 17px; }
 .sprs-csv-data-actions { display: grid; gap: 8px; }
 .sprs-csv-data-actions button { width: 100%; min-height: 38px; }
+
+/* SPRS vendor picker alignment and Store only filter */
+.sprs-vendor-import-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+}
+.sprs-vendor-import-filter input { margin: 0; }
+.sprs-vendor-import-name {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  flex: 1 1 auto;
+  text-align: left;
+}
+.sprs-vendor-import-code {
+  flex: 0 0 58px;
+  text-align: left;
+  opacity: .72;
+  font-variant-numeric: tabular-nums;
+}
+.sprs-vendor-import-meta { text-align: left; }

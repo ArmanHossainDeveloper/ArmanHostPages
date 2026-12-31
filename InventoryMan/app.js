@@ -4548,7 +4548,7 @@
     });
   }
 
-  function sprsQueueBarcode(barcode, forceAfterStoreSubmit) {
+  function sprsQueueBarcode(barcode, forceAfterStoreSubmit, omitDraftPrice) {
     barcode = String(barcode || '').trim();
     if (!barcode || (!forceAfterStoreSubmit && !sprsBarcodeExistsInStoreDatabase(barcode))) return;
     var entries = [];
@@ -4557,7 +4557,7 @@
         if (String(line.barcode || '').trim() === barcode) {
           entries.push([
             Number(doc.id),
-            line.price == null ? '' : String(line.price),
+            omitDraftPrice ? '' : (line.price == null ? '' : String(line.price)),
             line.qty == null ? '' : String(line.qty),
             Array.isArray(line.dates) ? line.dates.map(String) : []
           ]);
@@ -4806,7 +4806,9 @@
         var priceText = displayedPrice;
         var checkKey = sprsItemCheckKey(doc, line);
         var isChecked = !!sprsCheckedItems[checkKey];
-        var barcodeMissingFromStore = !sprsBarcodeExistsInStoreDatabase(code);
+        // A local Store row is enough to restore the normal barcode color; backend
+        // confirmation remains a separate concern handled by sprsBarcodeExistsInStoreDatabase.
+        var barcodeMissingFromStore = !findStoreRowByBarcode(code);
         return '<article class="store-item-card expanded sprs-item-card' + (isChecked ? ' sprs-item-checked' : '') + (barcodeMissingFromStore ? ' sprs-barcode-missing' : '') + '" data-sprs-edit-line="' + i + '" data-sprs-check-key="' + esc(checkKey) + '" data-barcode="' + esc(code) + '" data-qty="' + esc(line.qty == null ? '' : line.qty) + '" data-price="' + esc(line.price == null ? '' : line.price) + '" data-dates="' + esc(lineDates.join(',')) + '">' +
           '<div class="search-card-image-row image-slot image-pending"><span class="image-fallback">Image Unavailable</span><img src="https://armanhossaindeveloper.github.io/ArmanHostPages/assets/images/barcodeproducts/' + encodeURIComponent(String(code || '')) + '" alt="Product image" loading="lazy" decoding="async" fetchpriority="low" onload="this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-loaded\')" onerror="this.style.display=\'none\';this.parentNode.classList.remove(\'image-pending\');this.parentNode.classList.add(\'image-error\')"></div>' +
           '<div class="store-card-row store-card-row-1"><span class="store-card-barcode">' + esc(code) + '</span>' + (hasPrice ? '<span class="store-card-price">' + esc(priceText) + '</span>' : '') + '<input class="sprs-item-check" type="checkbox" aria-label="Mark item checked"' + (isChecked ? ' checked' : '') + '></div>' +
@@ -5128,6 +5130,7 @@
   });
   var sprsVendorImportModal = $('sprsVendorImportModal');
   var sprsVendorImportList = $('sprsVendorImportList');
+  var sprsVendorImportStoreOnly = false;
 
   function sprsCloseVendorImportModal() {
     if (!sprsVendorImportModal) return;
@@ -5137,16 +5140,15 @@
     document.body.classList.remove('modal-open');
   }
 
-  function sprsOpenVendorImportModal() {
-    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
-    if (!doc) {
-      toast('Select or create an SPRS document first.', true);
-      return;
-    }
-    if (!sprsVendorImportModal || !sprsVendorImportList) return;
-
+  function sprsRenderVendorImportList() {
+    if (!sprsVendorImportList) return;
     var vendors = S.master && !Array.isArray(S.master) ? (S.master.vendors || {}) : {};
     var products = S.master && !Array.isArray(S.master) && Array.isArray(S.master.products) ? S.master.products : [];
+    var storeBarcodes = Object.create(null);
+    S.rows.forEach(function (row) {
+      var barcode = String(row && row.b != null ? row.b : '').trim().toLowerCase();
+      if (barcode) storeBarcodes[barcode] = true;
+    });
     var barcodeCounts = Object.create(null);
     products.forEach(function (product) {
       if (!Array.isArray(product)) return;
@@ -5154,31 +5156,44 @@
       var barcode = String(product[1] == null ? '' : product[1]).trim();
       if (!vendorId || !barcode) return;
       if (!barcodeCounts[vendorId]) barcodeCounts[vendorId] = Object.create(null);
-      barcodeCounts[vendorId][barcode.toLowerCase()] = barcode;
+      var key = barcode.toLowerCase();
+      if (!barcodeCounts[vendorId][key]) barcodeCounts[vendorId][key] = { inStore: !!storeBarcodes[key] };
     });
-
     var vendorIds = Object.keys(vendors).sort(function (a, b) {
       var av = vendors[a] || [], bv = vendors[b] || [];
       var ac = String(av[0] == null ? a : av[0]).trim();
       var bc = String(bv[0] == null ? b : bv[0]).trim();
       return ac.localeCompare(bc, undefined, { numeric: true, sensitivity: 'base' }) || String(a).localeCompare(String(b), undefined, { numeric: true });
     });
+    var rows = vendorIds.map(function (id) {
+      var items = Object.keys(barcodeCounts[id] || {}).map(function (key) { return barcodeCounts[id][key]; });
+      var count = sprsVendorImportStoreOnly ? items.filter(function (item) { return item.inStore; }).length : items.length;
+      return { id: id, vendor: vendors[id] || [], count: count };
+    }).filter(function (entry) { return !sprsVendorImportStoreOnly || entry.count > 0; });
+    var filterMarkup = '<label class="sprs-vendor-import-filter"><input type="checkbox" id="sprsVendorImportStoreOnly"' +
+      (sprsVendorImportStoreOnly ? ' checked' : '') + '> <span>Store only</span></label>';
+    var itemsMarkup = rows.map(function (entry) {
+      var code = entry.vendor[0] == null ? String(entry.id) : String(entry.vendor[0]);
+      var name = entry.vendor[1] == null ? '' : String(entry.vendor[1]);
+      return '<button type="button" class="sprs-vendor-import-item" data-sprs-vendor-id="' + esc(entry.id) + '">' +
+        '<span class="sprs-vendor-import-name"><span class="sprs-vendor-import-code">' + esc(code) + '</span><span>' + esc(name || ('Vendor ' + code)) + '</span></span>' +
+        '<span class="sprs-vendor-import-meta">' + entry.count + ' item' + (entry.count === 1 ? '' : 's') + '</span>' +
+        '</button>';
+    }).join('');
+    sprsVendorImportList.innerHTML = filterMarkup + (itemsMarkup || '<div class="sprs-vendor-import-empty">' +
+      (vendorIds.length ? (sprsVendorImportStoreOnly ? 'No vendor items are currently in the store database.' : 'No vendor items found.') : 'No vendors found in the master data.') +
+      '</div>');
+  }
 
-    if (!vendorIds.length) {
-      sprsVendorImportList.innerHTML = '<div class="sprs-vendor-import-empty">No vendors found in the master data.</div>';
-    } else {
-      sprsVendorImportList.innerHTML = vendorIds.map(function (id) {
-        var vendor = vendors[id] || [];
-        var code = vendor[0] == null ? String(id) : String(vendor[0]);
-        var name = vendor[1] == null ? '' : String(vendor[1]);
-        var count = barcodeCounts[id] ? Object.keys(barcodeCounts[id]).length : 0;
-        return '<button type="button" class="sprs-vendor-import-item" data-sprs-vendor-id="' + esc(id) + '">' +
-          '<span class="sprs-vendor-import-name">' + esc(name || ('Vendor ' + code)) + '</span>' +
-          '<span class="sprs-vendor-import-meta">' + esc(code) + ' · ' + count + ' barcode' + (count === 1 ? '' : 's') + '</span>' +
-          '</button>';
-      }).join('');
+  function sprsOpenVendorImportModal() {
+    var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
+    if (!doc) {
+      toast('Select or create an SPRS document first.', true);
+      return;
     }
-
+    if (!sprsVendorImportModal || !sprsVendorImportList) return;
+    sprsVendorImportStoreOnly = false;
+    sprsRenderVendorImportList();
     sprsVendorImportModal.classList.remove('hidden');
     sprsVendorImportModal.setAttribute('aria-hidden', 'false');
     document.documentElement.classList.add('modal-open');
@@ -5196,6 +5211,13 @@
       element.addEventListener('click', sprsCloseVendorImportModal);
     });
   }
+
+  sprsListen('sprsVendorImportList', 'change', function (event) {
+    if (event.target && event.target.id === 'sprsVendorImportStoreOnly') {
+      sprsVendorImportStoreOnly = !!event.target.checked;
+      sprsRenderVendorImportList();
+    }
+  });
 
   sprsListen('sprsVendorImportList', 'click', function (event) {
     var button = event.target.closest('[data-sprs-vendor-id]');
@@ -5217,7 +5239,10 @@
     products.forEach(function (product) {
       if (!Array.isArray(product) || String(product[3] == null ? '' : product[3]) !== vendorId) return;
       var barcode = String(product[1] == null ? '' : product[1]).trim();
-      if (barcode && !selectedBarcodes[barcode.toLowerCase()]) selectedBarcodes[barcode.toLowerCase()] = barcode;
+      var key = barcode.toLowerCase();
+      if (barcode && (!sprsVendorImportStoreOnly || S.rows.some(function (row) {
+        return String(row && row.b != null ? row.b : '').trim().toLowerCase() === key;
+      })) && !selectedBarcodes[key]) selectedBarcodes[key] = barcode;
     });
 
     var existing = Object.create(null);
@@ -6330,9 +6355,6 @@
         return match ? match[3] + '-' + match[2] + '-' + match[1] : String(date || '').trim();
       }).filter(Boolean);
       row.b = barcode;
-      if (line.price != null && String(line.price).trim() !== '') {
-        row.p = formatPriceValue(line.price);
-      }
       if (expiryDates.length) {
         var existingDates = String(row.x || '').split(/\s*,\s*/).filter(Boolean);
         expiryDates.forEach(function (date) {
@@ -6367,7 +6389,7 @@
       // quantity, price and every expiry date) through the SPRS batch API.
       // forceAfterStoreSubmit is safe here because the Store upsert is queued
       // immediately before this operation; the batch processor preserves order.
-      sprsQueueBarcode(barcode, true);
+      sprsQueueBarcode(barcode, true, true);
       savedCount++;
     });
 
