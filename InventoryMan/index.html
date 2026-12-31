@@ -92,13 +92,15 @@
                     <button type="button" id="sprsToggleBarcodeToolsBtn" role="menuitemcheckbox" aria-checked="true" title="Show or hide the barcode input and scanner controls">Hide Barcode Input &amp; Scanner</button>
                     <button type="button" id="sprsRenderBarcodeBtn" role="menuitemcheckbox" aria-checked="false" title="Show or hide generated barcode rows">Render Barcode</button>
                     <div class="sprs-menu-divider"></div>
-                    <button type="button" id="sprsImportClipboardBtn" role="menuitem" title="Import SKU and quantity from tab-separated clipboard text">Import from clipboard</button>
-                    <button type="button" id="sprsImportVendorBtn" role="menuitem" title="Import all barcodes belonging to a vendor">Import from Vendor</button>
+                    
+                    
                     <button type="button" id="sprsEditDocNameBtn" role="menuitem" title="Rename selected document">Rename</button>
                     <button type="button" id="sprsSubmitDocBtn" role="menuitem" title="Submit dates to My Store and delete this document">Submit</button>
-                    <button type="button" id="sprsDownloadCsvBtn" role="menuitem" title="Download selected document as CSV">Download CSV</button>
+                    
+                    <button type="button" id="sprsDownloadCsvBtn" role="menuitem" title="Import or export SPRS data">Data Import-Export</button>
                     <button type="button" id="sprsDeleteDocBtn" role="menuitem" title="Delete selected document">Delete</button>
                     <button type="button" id="sprsMoveItemsBtn" role="menuitem" title="Move selected items to another document">Move</button>
+                    <button type="button" id="sprsCopyItemsBtn" role="menuitem" title="Copy selected items to another document">Copy</button>
                     <button type="button" id="sprsCompareQtyBtn" role="menuitem" title="Compare quantities with another SPRS document">Compare Qty</button>
                     <button type="button" id="sprsRemoveLocalItemsBtn" role="menuitem" title="Remove all items whose barcodes are not in the Store database">Remove Local items</button>
                     <div class="sprs-menu-divider"></div>
@@ -525,6 +527,24 @@
       </div>
     </div>
   </div>
+
+  <!-- SPRS DATA IMPORT-EXPORT -->
+  <div id="sprsCsvDataModal" class="modal hidden" aria-hidden="true">
+    <div class="modal-backdrop" data-sprs-csv-close></div>
+    <div class="modal-card sprs-csv-data-card" role="dialog" aria-modal="true" aria-labelledby="sprsCsvDataTitle">
+      <div class="modal-head">
+        <h2 id="sprsCsvDataTitle">Data Import-Export</h2>
+        <button type="button" class="modal-close" data-sprs-csv-close aria-label="Close">×</button>
+      </div>
+      <div class="sprs-csv-data-actions">
+        <button type="button" id="sprsCsvDownloadAction" class="primary">Download CSV</button>
+        <button type="button" id="sprsCsvImportAction">Import CSV</button>
+        <button type="button" id="sprsImportClipboardBtn">Import from clipboard</button>
+        <button type="button" id="sprsImportVendorBtn">Import from Vendor</button>
+      </div>
+    </div>
+  </div>
+  <input type="file" id="sprsCsvFileInput" accept=".csv,text/csv" hidden>
 
   <!-- SPRS QUANTITY COMPARISON -->
   <div id="sprsCompareQtyModal" class="modal hidden" aria-hidden="true">

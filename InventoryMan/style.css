@@ -4005,3 +4005,12 @@ body.images-disabled #sprsLines .store-item-card > .image-slot {
 }
 .sprs-compare-qty strong { color: var(--fg); font-weight: 800; }
 #sprsEntryCompareQty { margin: 2px 0 8px; }
+
+/* Compact SPRS data import-export popup */
+.sprs-csv-data-card {
+  width: min(330px, calc(100vw - 28px));
+}
+.sprs-csv-data-card .modal-head { margin-bottom: 12px; }
+.sprs-csv-data-card .modal-head h2 { margin: 0; font-size: 17px; }
+.sprs-csv-data-actions { display: grid; gap: 8px; }
+.sprs-csv-data-actions button { width: 100%; min-height: 38px; }

@@ -5186,6 +5186,7 @@
   }
 
   sprsListen('sprsImportVendorBtn', 'click', function () {
+    sprsCloseCsvDataModal();
     sprsCloseMoreMenu();
     sprsOpenVendorImportModal();
   });
@@ -5250,6 +5251,7 @@
   });
 
   sprsListen('sprsImportClipboardBtn', 'click', async function () {
+    sprsCloseCsvDataModal();
     sprsCloseMoreMenu();
     var doc = sprsDocs.find(function (d) { return d.id === sprsActiveDocId && d.type === sprsType; });
     if (!doc) {
@@ -5544,9 +5546,112 @@
     var filename = (safeName || 'SPRS document') + '.csv';
     downloadTextFile(filename, csv, 'text/csv;charset=utf-8;');
   }
-  sprsListen('sprsDownloadCsvBtn', 'click', function () {
+  function sprsOpenCsvDataModal() {
     sprsCloseMoreMenu();
+    $('sprsCsvDataModal').classList.remove('hidden');
+    $('sprsCsvDataModal').setAttribute('aria-hidden', 'false');
+  }
+  function sprsCloseCsvDataModal() {
+    $('sprsCsvDataModal').classList.add('hidden');
+    $('sprsCsvDataModal').setAttribute('aria-hidden', 'true');
+  }
+  sprsListen('sprsDownloadCsvBtn', 'click', sprsOpenCsvDataModal);
+  document.querySelectorAll('[data-sprs-csv-close]').forEach(function (el) {
+    el.addEventListener('click', sprsCloseCsvDataModal);
+  });
+  sprsListen('sprsCsvDownloadAction', 'click', function () {
+    sprsCloseCsvDataModal();
     sprsDownloadSelectedCsv();
+  });
+  sprsListen('sprsCsvImportAction', 'click', function () {
+    if (!sprsActiveDocId && !sprsDocsForType().length) {
+      // Import creates its own document; no active document is required.
+    } else if (sprsActiveDocId) {
+      sprsCollectEditor();
+      saveSprsDocs();
+    }
+    sprsCloseCsvDataModal();
+    var input = $('sprsCsvFileInput');
+    input.value = '';
+    input.click();
+  });
+
+  function sprsParseCsvText(text) {
+    var rows = [], row = [], cell = '', quoted = false;
+    text = String(text || '').replace(/^\uFEFF/, '');
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (quoted) {
+        if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+        else if (ch === '"') quoted = false;
+        else cell += ch;
+      } else if (ch === '"' && cell === '') quoted = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && text[i + 1] === '\n') i++;
+        row.push(cell); cell = '';
+        if (row.some(function (v) { return String(v).trim() !== ''; })) rows.push(row);
+        row = [];
+      } else cell += ch;
+    }
+    row.push(cell);
+    if (row.some(function (v) { return String(v).trim() !== ''; })) rows.push(row);
+    return rows;
+  }
+  sprsListen('sprsCsvFileInput', 'change', function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () {
+      try {
+        var rows = sprsParseCsvText(reader.result);
+        if (rows.length < 2) { toast('The CSV file does not contain any item rows.', true); return; }
+        var headers = rows[0].map(function (h) { return String(h || '').trim().toLowerCase(); });
+        var barcodeIndex = headers.findIndex(function (h) { return h === 'barcode' || h === 'bar code'; });
+        var priceIndex = headers.indexOf('price');
+        var qtyIndex = headers.findIndex(function (h) { return h === 'qty' || h === 'quantity'; });
+        var datesIndex = headers.indexOf('dates');
+        if (barcodeIndex < 0) { toast('CSV must contain a Barcode column.', true); return; }
+
+        var importedLines = [];
+        rows.slice(1).forEach(function (cells) {
+          var barcode = String(cells[barcodeIndex] == null ? '' : cells[barcodeIndex]).trim().replace(/^'/, '');
+          if (!barcode) return;
+          var rawDates = datesIndex >= 0 ? String(cells[datesIndex] || '').trim() : '';
+          var dates = rawDates ? rawDates.split(/\s*,\s*/).filter(Boolean).map(function (date) {
+            var parts = date.split('-');
+            return parts.length === 3 ? parts.reverse().join('-') : date;
+          }) : [];
+          importedLines.push({
+            _sprsItemId: 'csv-' + Date.now() + '-' + importedLines.length,
+            barcode: barcode,
+            price: priceIndex >= 0 ? String(cells[priceIndex] || '').trim() : '',
+            qty: qtyIndex >= 0 ? String(cells[qtyIndex] || '').trim() : '',
+            dates: dates
+          });
+        });
+        if (!importedLines.length) { toast('No valid barcodes were found in the CSV file.', true); return; }
+
+        var used = {};
+        sprsDocs.forEach(function (d) { used[Number(d.id)] = true; });
+        var nextId = 1;
+        while (used[nextId]) nextId++;
+        var docName = String(file.name || 'Imported CSV').replace(/\.csv$/i, '').trim() || 'Imported CSV';
+        var now = new Date().toLocaleString();
+        var newDoc = { id: nextId, type: sprsType, name: docName, lines: importedLines, createdAt: now, updatedAt: now };
+        sprsDocs.unshift(newDoc);
+        sprsActiveDocId = newDoc.id;
+        sprsRememberActiveDoc();
+        saveSprsDocs();
+        sprsQueueDocumentIndex();
+        sprsRender();
+        toast(importedLines.length + ' item(s) imported into "' + docName + '".');
+      } catch (err) {
+        toast('Unable to import this CSV file.', true);
+      }
+    };
+    reader.onerror = function () { toast('Unable to read this CSV file.', true); };
+    reader.readAsText(file);
   });
 
   function updateSprsPriceDisplayToggles() {
@@ -5887,6 +5992,7 @@
   var sprsMoveSourceDoc = null;
   var sprsMoveDestinationDoc = null;
   var sprsMoveSelectedIndexes = [];
+  var sprsTransferMode = 'move';
 
   function sprsCloseMoveModal() {
     var modal = $('sprsMoveModal');
@@ -5905,11 +6011,14 @@
     $('sprsMoveBackBtn').classList.remove('hidden');
     $('sprsMoveConfirmBtn').classList.remove('hidden');
     $('sprsMoveSubtitle').textContent = 'Review your move before confirming.';
+    $('sprsMoveTitle').textContent = sprsTransferMode === 'copy' ? 'Confirm copy' : 'Confirm move';
+    $('sprsMoveConfirmBtn').textContent = sprsTransferMode === 'copy' ? 'Confirm copy' : 'Confirm move';
     $('sprsMoveConfirmText').textContent =
-      'Move ' + sprsMoveSelectedIndexes.length + ' selected item(s) from "' +
+      (sprsTransferMode === 'copy' ? 'Copy ' : 'Move ') + sprsMoveSelectedIndexes.length + ' selected item(s) from "' +
       sprsMoveSourceDoc.name + '" (' + sprsTypeLabel(sprsMoveSourceDoc.type) +
       ') to "' + destinationDoc.name + '" (' + sprsTypeLabel(destinationDoc.type) +
-      ')? The selected items will be added to the destination and removed from the source. Other items will remain unchanged.';
+      ')? The selected items will be added to the destination' +
+      (sprsTransferMode === 'copy' ? '; the source items will remain unchanged.' : ' and removed from the source. Other items will remain unchanged.');
   }
 
   function sprsRenderMoveDestinations() {
@@ -5953,7 +6062,8 @@
     });
   }
 
-  sprsListen('sprsMoveItemsBtn', 'click', function () {
+  function sprsOpenTransferPicker(mode) {
+    sprsTransferMode = mode;
     sprsCloseMoreMenu();
     if (!sprsActiveDocId) return;
 
@@ -5970,19 +6080,19 @@
       if (sprsCheckedItems[sprsItemCheckKey(sourceDoc, line)]) selectedIndexes.push(index);
     });
     if (!selectedIndexes.length) {
-      toast('Select the item(s) you want to move first.', true);
+      toast('Select the item(s) you want to ' + (mode === 'copy' ? 'copy' : 'move') + ' first.', true);
       return;
     }
     var destinations = sprsDocs.filter(function (doc) { return doc.id !== sourceDoc.id; });
     if (!destinations.length) {
-      toast('Create another SPRS document before moving items.', true);
+      toast('Create another SPRS document before ' + (mode === 'copy' ? 'copying' : 'moving') + ' items.', true);
       return;
     }
 
     sprsMoveSourceDoc = sourceDoc;
     sprsMoveSelectedIndexes = selectedIndexes;
     sprsMoveDestinationDoc = null;
-    $('sprsMoveTitle').textContent = 'Choose destination';
+    $('sprsMoveTitle').textContent = mode === 'copy' ? 'Copy selected items' : 'Move selected items';
     $('sprsMoveSubtitle').textContent = selectedIndexes.length +
       ' selected item(s) · Documents from all 8 subtabs';
     $('sprsMoveDocumentList').classList.remove('hidden');
@@ -5990,9 +6100,12 @@
     $('sprsMoveBackBtn').classList.add('hidden');
     $('sprsMoveConfirmBtn').classList.add('hidden');
     sprsRenderMoveDestinations();
+    $('sprsMoveConfirmBtn').textContent = mode === 'copy' ? 'Confirm copy' : 'Confirm move';
     $('sprsMoveModal').classList.remove('hidden');
     $('sprsMoveModal').setAttribute('aria-hidden', 'false');
-  });
+  }
+  sprsListen('sprsMoveItemsBtn', 'click', function () { sprsOpenTransferPicker('move'); });
+  sprsListen('sprsCopyItemsBtn', 'click', function () { sprsOpenTransferPicker('copy'); });
 
   sprsListen('sprsMoveDocumentList', 'click', function (e) {
     var button = e.target.closest('[data-sprs-move-destination]');
@@ -6023,7 +6136,15 @@
     sprsMoveSelectedIndexes.forEach(function (index) { selectedSet[index] = true; });
     var movingLines = [];
     sourceDoc.lines.forEach(function (line, index) {
-      if (selectedSet[index]) movingLines.push(line);
+      if (selectedSet[index]) {
+        if (sprsTransferMode === 'copy') {
+          var copiedLine = Object.assign({}, line);
+          if (Array.isArray(line.dates)) copiedLine.dates = line.dates.slice();
+          movingLines.push(copiedLine);
+        } else {
+          movingLines.push(line);
+        }
+      }
     });
     if (!movingLines.length) {
       sprsCloseMoveModal();
@@ -6077,22 +6198,27 @@
     });
 
     destinationDoc.lines = destinationLines;
-    sourceDoc.lines = sourceDoc.lines.filter(function (_, index) { return !selectedSet[index]; });
-    Object.keys(sprsCheckedItems).forEach(function (key) {
-      if (key.indexOf(String(sourceDoc.id) + ':') === 0) delete sprsCheckedItems[key];
-    });
+    if (sprsTransferMode === 'move') {
+      sourceDoc.lines = sourceDoc.lines.filter(function (_, index) { return !selectedSet[index]; });
+      Object.keys(sprsCheckedItems).forEach(function (key) {
+        if (key.indexOf(String(sourceDoc.id) + ':') === 0) delete sprsCheckedItems[key];
+      });
+    }
 
     var now = new Date().toLocaleString();
-    sourceDoc.updatedAt = now;
+    if (sprsTransferMode === 'move') sourceDoc.updatedAt = now;
     destinationDoc.updatedAt = now;
     saveSprsDocs();
     sprsQueueDocumentIndex();
+    // Only confirmed Store barcodes may enter the backend sync queue.
     movingLines.forEach(function (line) {
-      if (line && line.barcode) sprsQueueBarcode(line.barcode);
+      if (line && line.barcode && sprsBarcodeExistsInStoreDatabase(line.barcode)) {
+        sprsQueueBarcode(line.barcode);
+      }
     });
 
     var destinationName = destinationDoc.name;
-    if (!sourceDoc.lines.length) {
+    if (sprsTransferMode === 'move' && !sourceDoc.lines.length) {
       // Keep empty source documents; moving their last item must not delete them.
       // Preserve the existing navigation behavior by opening the destination.
       sprsType = destinationDoc.type;
@@ -6101,7 +6227,7 @@
     }
     sprsCloseMoveModal();
     sprsRender();
-    toast(movingLines.length + ' item(s) moved to "' + destinationName + '" (' +
+    toast(movingLines.length + ' item(s) ' + (sprsTransferMode === 'copy' ? 'copied' : 'moved') + ' to "' + destinationName + '" (' +
       addedCount + ' added, ' + mergedCount + ' merged).');
   });
 
