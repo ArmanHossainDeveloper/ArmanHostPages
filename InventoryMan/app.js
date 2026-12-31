@@ -5117,6 +5117,31 @@
   }
   var sprsLayoutMenuBtn = $('sprsLayoutMenuBtn');
   var sprsLayoutModal = $('sprsLayoutModal');
+  var sprsPriceModifierBtn = $('sprsPriceModifierBtn');
+  var sprsPriceModifierModal = $('sprsPriceModifierModal');
+  function sprsOpenPriceModifierModal() {
+    if (!sprsPriceModifierModal) return;
+    sprsCloseMoreMenu();
+    sprsPriceModifierModal.classList.remove('hidden');
+    sprsPriceModifierModal.setAttribute('aria-hidden', 'false');
+  }
+  function sprsClosePriceModifierModal() {
+    if (!sprsPriceModifierModal) return;
+    sprsPriceModifierModal.classList.add('hidden');
+    sprsPriceModifierModal.setAttribute('aria-hidden', 'true');
+  }
+  if (sprsPriceModifierBtn) {
+    sprsPriceModifierBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      sprsOpenPriceModifierModal();
+    });
+  }
+  if (sprsPriceModifierModal) {
+    sprsPriceModifierModal.addEventListener('click', function (e) { e.stopPropagation(); });
+  }
+  document.querySelectorAll('[data-sprs-price-modifier-close]').forEach(function (el) {
+    el.addEventListener('click', sprsClosePriceModifierModal);
+  });
   function sprsOpenLayoutModal() {
     if (!sprsLayoutModal) return;
     sprsCloseMoreMenu();
@@ -5142,7 +5167,7 @@
     el.addEventListener('click', sprsCloseLayoutModal);
   });
   document.addEventListener('click', sprsCloseMoreMenu);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sprsCloseMoreMenu(); sprsCloseLayoutModal(); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { sprsCloseMoreMenu(); sprsCloseLayoutModal(); sprsClosePriceModifierModal(); } });
   sprsListen('sprsCreateDocBtn', 'click', function () { sprsCloseMoreMenu(); sprsCreateDocument(); });
   sprsListen('sprsDocumentSelect', 'change', function () {
     if (sprsActiveDocId) { sprsCollectEditor(); saveSprsDocs(); }
@@ -6023,6 +6048,7 @@
   }
   sprsListen('sprsCompareQtyBtn', 'click', function () {
     sprsCloseMoreMenu();
+    sprsCloseLayoutModal();
     if (sprsQtyComparison && sprsQtyComparison.currentDocId === sprsActiveDocId) {
       sprsQtyComparison = null; sprsCloseCompareQtyModal(); sprsRenderEditor(); toast('Quantity comparison closed.'); return;
     }
